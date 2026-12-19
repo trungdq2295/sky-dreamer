@@ -18,6 +18,7 @@ CUBE = unreal.load_asset('/Engine/BasicShapes/Cube')
 PLANE = unreal.load_asset('/Engine/BasicShapes/Plane')
 SPHERE = unreal.load_asset('/Engine/BasicShapes/Sphere')
 AURORA = open(os.path.join(PROJECT, 'Scripts/aurora.hlsl')).read()
+SNOW = open(os.path.join(PROJECT, 'Scripts/snow.hlsl')).read()
 
 
 def new_material(name):
@@ -70,14 +71,13 @@ def plain(name, color, roughness=0.85, glow=None):
 
 def snow_material():
     m = new_material('M_Snow')
-    normal = materials.create_material_expression(m, unreal.MaterialExpressionVertexNormalWS)
-    position = materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition)
-    color = custom(m, '''
-float breakup = sin(P.x*0.0021+sin(P.y*0.0013)*2)*sin(P.y*0.0027+sin(P.z*0.004))*0.06;
-float snow = smoothstep(0.52, 0.86, N.z + breakup);
-return lerp(float3(0.035,0.038,0.045), float3(0.82,0.86,0.92), snow);''',
-                   unreal.CustomMaterialOutputType.CMOT_FLOAT3, {'N': normal, 'P': position})
-    return finish(m, base_color=color, roughness=constant(m, 0.75))
+    m.set_editor_property('tangent_space_normal', False)
+    inputs = dict(N=materials.create_material_expression(m, unreal.MaterialExpressionVertexNormalWS),
+                  P=materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition),
+                  C=materials.create_material_expression(m, unreal.MaterialExpressionCameraPositionWS))
+    color, normal = (custom(m, SNOW, unreal.CustomMaterialOutputType.CMOT_FLOAT3, {**inputs, 'Mode': constant(m, mode)})
+                     for mode in (0.0, 1.0))
+    return finish(m, base_color=color, normal=normal, roughness=constant(m, 0.75))
 
 
 def aurora_settings():
@@ -138,7 +138,7 @@ return normalize(float3(-slope, 1));''',
 float3 v = normalize(P - C), r = reflect(v, N);
 float fresnel = 0.02 + 0.98 * pow(1 - saturate(dot(-v, N)), 5);
 float azimuth = degrees(abs(atan2(r.y, r.x)));
-float horizon = lerp(2, 27, smoothstep(14, 48, azimuth));
+float horizon = lerp(0, 32, smoothstep(5, 48, azimuth));
 return fresnel * smoothstep(horizon - 2, horizon + 4, degrees(asin(saturate(r.z))));''', N=normal)
     glow = materials.create_material_expression(m, unreal.MaterialExpressionMultiply)
     materials.connect_material_expressions(aurora_node(m, mirrored, 28), '', glow, 'A')
@@ -166,7 +166,8 @@ def add_run_key():
     key = unreal.Key()
     key.import_text('LeftShift')
     mapping.map_key(run, key)
-    assets.save_loaded_asset(mapping)
+    # map_key does not mark the asset as changed, so a plain save skips it.
+    assets.save_loaded_asset(mapping, only_if_is_dirty=False)
     path = '/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter'
     character = unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C'))
     character.set_editor_property('run_action', run)

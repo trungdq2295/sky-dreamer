@@ -27,9 +27,10 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("7_pier_back"), FVector(-24600, 0, 220), FRotator(4, 180, 0) },
 };
 
-static const struct FTourWalk { const TCHAR* Name; FVector Location; float Yaw; } GTourWalks[] = {
-	{ TEXT("walk_snow"), FVector(-38500, 400, 480), 0 },
-	{ TEXT("walk_pier"), FVector(-30500, 0, 220), 0 },
+static const struct FTourWalk { const TCHAR* Name; FVector Location; bool bRun; } GTourWalks[] = {
+	{ TEXT("walk_snow"), FVector(-38500, 400, 480), false },
+	{ TEXT("walk_pier"), FVector(-30500, 0, 220), false },
+	{ TEXT("run_pier"), FVector(-31500, 0, 220), true },
 };
 
 static bool TickTour(float)
@@ -49,11 +50,6 @@ static bool TickTour(float)
 		return true;
 	}
 	const int32 Walk = Step / 2 - int32(UE_ARRAY_COUNT(GTourStops)) - 1;
-	if (Step % 2 == 1 && Walk >= 0 && Walk < int32(UE_ARRAY_COUNT(GTourWalks)))
-	{
-		Player->GetPawn()->AddMovementInput(FRotator(0, GTourWalks[Walk].Yaw, 0).Vector());
-	}
-
 	const double Now = FPlatformTime::Seconds();
 	if (Next == 0)
 	{
@@ -92,13 +88,22 @@ static bool TickTour(float)
 		{
 			Player->SetPause(false);
 			Player->GetPawn()->TeleportTo(GTourWalks[Walk].Location, FRotator::ZeroRotator);
+			Player->SetInputMode(FInputModeGameOnly());
+			Player->SetControlRotation(FRotator::ZeroRotator);
+			if (GTourWalks[Walk].bRun)
+			{
+				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Pressed, 1.f));
+			}
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.f));
 			UAudioMixerBlueprintLibrary::StartRecordingOutput(World, 10.f);
 			Next = Now + 10;
 		}
 		else
 		{
 			UAudioMixerBlueprintLibrary::StopRecordingOutput(World, EAudioRecordingExportType::WavFile, GTourWalks[Walk].Name, Folder);
-			UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s reached %s"), GTourWalks[Walk].Name, *Player->GetPawn()->GetActorLocation().ToString());
+			UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s speed %.0f reached %s"), GTourWalks[Walk].Name, Player->GetPawn()->GetVelocity().Size2D(), *Player->GetPawn()->GetActorLocation().ToString());
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Released, 0.f));
 			Next = Now + 2;
 		}
 		++Step;
