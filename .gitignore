@@ -6,4 +6,7 @@ Saved/
 *.xcodeproj/
 .DS_Store
 __pycache__/
-Build/
+/Build/*
+!/Build/Mac/
+/Build/Mac/*
+!/Build/Mac/Resources/

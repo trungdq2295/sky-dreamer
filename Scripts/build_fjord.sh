@@ -3,6 +3,7 @@ set -e
 cd "$(dirname "$0")/.."
 mkdir -p Intermediate
 python3 Scripts/fjord_terrain.py Intermediate/fjord.r16
+python3 Scripts/make_sounds.py Intermediate/Sounds
 LOG="$PWD/Intermediate/build_fjord.log"
 : > "$LOG"
 "/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd" "$PWD/SkyDreamer.uproject" /Engine/Maps/Entry \

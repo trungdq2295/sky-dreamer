@@ -7,7 +7,11 @@
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
 #include "Blueprint/UserWidget.h"
+#include "Engine/GameViewportClient.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "SkyDreamer.h"
+#include "SkyDreamerPauseMenu.h"
+#include "TimerManager.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
 void ASkyDreamerPlayerController::BeginPlay()
@@ -37,6 +41,7 @@ void ASkyDreamerPlayerController::BeginPlay()
 void ASkyDreamerPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ASkyDreamerPlayerController::OpenPauseMenu);
 
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
@@ -65,4 +70,44 @@ bool ASkyDreamerPlayerController::ShouldUseTouchControls() const
 {
 	// are we on a mobile platform? Should we force touch?
 	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
+}
+
+void ASkyDreamerPlayerController::OpenPauseMenu()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (PauseMenu || !Viewport)
+	{
+		return;
+	}
+	PauseMenu = SNew(SSkyDreamerPauseMenu)
+		.OnResume(FSimpleDelegate::CreateUObject(this, &ASkyDreamerPlayerController::ClosePauseMenu))
+		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASkyDreamerPlayerController::QuitGame));
+	Viewport->AddViewportWidgetContent(PauseMenu.ToSharedRef(), 100);
+	SetPause(true);
+	SetShowMouseCursor(true);
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(PauseMenu);
+	SetInputMode(Mode);
+}
+
+void ASkyDreamerPlayerController::ClosePauseMenu()
+{
+	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport(); Viewport && PauseMenu)
+	{
+		Viewport->RemoveViewportWidgetContent(PauseMenu.ToSharedRef());
+	}
+	PauseMenu.Reset();
+	SetShowMouseCursor(false);
+	SetInputMode(FInputModeGameOnly());
+	SetPause(false);
+
+	// Capturing the mouse again reports one huge movement.
+	SetIgnoreLookInput(true);
+	FTimerHandle Timer;
+	GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this]() { SetIgnoreLookInput(false); }), 0.2f, false);
+}
+
+void ASkyDreamerPlayerController::QuitGame()
+{
+	UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
 }

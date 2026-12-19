@@ -173,6 +173,52 @@ def add_run_key():
     assets.save_asset(path, only_if_is_dirty=False)
 
 
+def import_sounds():
+    folder = os.path.join(PROJECT, 'Intermediate/Sounds')
+    sounds = {}
+    for file in sorted(os.listdir(folder)):
+        task = unreal.AssetImportTask()
+        for name, value in dict(filename=os.path.join(folder, file), destination_path='/Game/Sounds',
+                                automated=True, replace_existing=True, save=False).items():
+            task.set_editor_property(name, value)
+        tools.import_asset_tasks([task])
+        name = file.removesuffix('.wav')
+        sounds[name] = unreal.load_asset(f'/Game/Sounds/{name}')
+        sounds[name].set_editor_property('looping', name in ('Wind', 'Water'))
+        assets.save_loaded_asset(sounds[name], only_if_is_dirty=False)
+    return sounds
+
+
+def add_footsteps(sounds):
+    path = '/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter'
+    character = unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C'))
+    for setting, prefix in (('snow_steps', 'SnowStep'), ('wood_steps', 'WoodStep')):
+        character.set_editor_property(setting, [s for name, s in sounds.items() if name.startswith(prefix)])
+    assets.save_asset(path, only_if_is_dirty=False)
+
+
+def build_sound(sounds):
+    def play(label, sound, location, volume, pitch=1.0):
+        actor = actors.spawn_actor_from_class(unreal.AmbientSound, unreal.Vector(*location) * 100)
+        actor.set_actor_label(label)
+        audio = actor.audio_component
+        audio.set_sound(sound)
+        audio.set_editor_property('volume_multiplier', volume)
+        audio.set_editor_property('pitch_multiplier', pitch)
+        return audio
+
+    play('Wind', sounds['Wind'], (-385, 0, 10), 0.28).set_editor_property('allow_spatialization', False)
+    # Different pitches keep the copies of one recording from lining up.
+    for x, y, pitch in ((-305, -14, 0.94), (-302, 16, 1.07), (-272, -2, 1.0), (-242, 3, 0.88)):
+        audio = play('Water', sounds['Water'], (x, y, 0.2), 0.5, pitch)
+        falloff = unreal.SoundAttenuationSettings()
+        falloff.set_editor_property('attenuation_shape_extents', unreal.Vector(400, 0, 0))
+        falloff.set_editor_property('falloff_distance', 7000)
+        falloff.set_editor_property('distance_algorithm', unreal.AttenuationDistanceModel.NATURAL_SOUND)
+        audio.set_editor_property('override_attenuation', True)
+        audio.set_editor_property('attenuation_overrides', falloff)
+
+
 def build_land(snow):
     landscape = unreal.get_editor_subsystem(unreal.LandscapeEditorSubsystem)
     spacing = terrain.SPACING * 100
@@ -265,6 +311,8 @@ def build_aurora():
 
 
 add_run_key()
+sounds = import_sounds()
+add_footsteps(sounds)
 snow = snow_material()
 water = water_material()
 red = plain('M_CabinRed', (0.22, 0.018, 0.012))
@@ -280,6 +328,7 @@ place('Sea', PLANE, water, (0, 0, 0), (60000, 60000, 1))
 build_shore(red, wood, trim, snow, window)
 build_sky()
 build_aurora()
+build_sound(sounds)
 start = actors.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(-385, 4, terrain.height(-385, 4) + 1.2) * 100)
 start.set_actor_label('PlayerStart')
 levels.save_current_level()
