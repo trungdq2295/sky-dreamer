@@ -17,6 +17,11 @@ class FjordTerrainTest(unittest.TestCase):
         for side in (-1, 1):
             self.assertGreater(max(terrain.height(x, side * 2000) for x in range(-500, 2500, 100)), 800)
 
+    def test_mountains_start_near_the_cabin(self):
+        for side in (-1, 1):
+            self.assertGreater(terrain.height(-395, side * 500), 60)
+            self.assertGreater(max(terrain.height(-395, side * y) for y in range(0, 1200, 20)), 500)
+
     def test_heights_fit_the_landscape(self):
         for x in range(-4000, 4001, 250):
             for y in range(-4000, 4001, 250):

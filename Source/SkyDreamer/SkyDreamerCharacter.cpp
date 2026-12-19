@@ -78,7 +78,7 @@ void ASkyDreamerCharacter::Tick(float DeltaSeconds)
 	}
 	DistanceSinceStep += Speed * DeltaSeconds;
 	const float Running = FMath::GetRangePct(WalkSpeed, RunSpeed, Speed);
-	if (DistanceSinceStep >= FMath::Lerp(80.f, 150.f, FMath::Clamp(Running, 0.f, 1.f)))
+	if (DistanceSinceStep >= FMath::Lerp(95.f, 165.f, FMath::Clamp(Running, 0.f, 1.f)))
 	{
 		DistanceSinceStep = 0.f;
 		PlayStep(FMath::Lerp(1.f, 1.3f, FMath::Clamp(Running, 0.f, 1.f)));
@@ -102,8 +102,8 @@ void ASkyDreamerCharacter::PlayStep(float Volume)
 	{
 		return;
 	}
-	const int32 Index = FMath::RandHelper(Steps.Num());
-	UGameplayStatics::PlaySound2D(this, Steps[Index], Volume * FMath::FRandRange(0.8f, 1.f), FMath::FRandRange(0.93f, 1.07f));
+	LastStep = (LastStep + 1 + FMath::RandHelper(Steps.Num() - 1)) % Steps.Num();
+	UGameplayStatics::PlaySound2D(this, Steps[LastStep], Volume * FMath::FRandRange(0.8f, 1.f), FMath::FRandRange(0.93f, 1.07f));
 	UE_LOG(LogSkyDreamer, Verbose, TEXT("Step on %s"), bWood ? TEXT("wood") : TEXT("snow"));
 }
 

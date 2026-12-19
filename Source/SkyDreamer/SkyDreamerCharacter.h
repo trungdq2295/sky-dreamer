@@ -82,6 +82,8 @@ protected:
 
 	float DistanceSinceStep = 0.f;
 
+	int32 LastStep = 0;
+
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 

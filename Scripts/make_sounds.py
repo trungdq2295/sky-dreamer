@@ -1,136 +1,89 @@
-"""Writes the wind, water and footstep sounds as WAV files: make_sounds.py <folder>"""
+"""Cuts the field recordings into single footsteps and seamless loops: make_sounds.py <folder>"""
 import math
 import os
-import random
+import subprocess
 import sys
+import tempfile
 import wave
 from array import array
-from multiprocessing import Pool
 
 RATE = 48000
+BLOCK = RATE // 100
+RECORDINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../Recordings')
 
 
-def lowpass(samples, cutoff):
-    a, y = 1 - math.exp(-2 * math.pi * cutoff / RATE), 0.0
+def load(name, channels):
+    with tempfile.TemporaryDirectory() as folder:
+        path = f'{folder}/out.wav'
+        subprocess.run(['afconvert', '-f', 'WAVE', '-d', f'LEI16@{RATE}', '-c', str(channels),
+                        f'{RECORDINGS}/{name}.mp3', path], check=True)
+        with wave.open(path) as f:
+            samples = array('h', f.readframes(f.getnframes()))
+    return [[s / 32768 for s in samples[c::channels]] for c in range(channels)]
+
+
+def highpass(samples, cutoff):
+    a = math.exp(-2 * math.pi * cutoff / RATE)
+    for _ in range(2):
+        out, y, last = [], 0.0, 0.0
+        for x in samples:
+            y = a * (y + x - last)
+            last = x
+            out.append(y)
+        samples = out
+    return samples
+
+
+def loudness(samples):
+    return math.sqrt(sum(s * s for s in samples) / max(1, len(samples)))
+
+
+def steps(samples, count):
+    """The cleanest single steps: quiet at both ends and close to the usual loudness."""
+    levels = [loudness(samples[i:i + BLOCK]) for i in range(0, len(samples) - BLOCK, BLOCK)]
+    smooth = [sum(levels[max(0, i - 6):i + 7]) / len(levels[max(0, i - 6):i + 7]) for i in range(len(levels))]
+    peaks = [i for i in range(30, len(smooth) - 60) if smooth[i] == max(smooth[i - 20:i + 21])]
+    found = []
+    for before, peak, after in zip(peaks, peaks[1:], peaks[2:]):
+        start = min(range(max(before, peak - 35), peak), key=lambda i: smooth[i])
+        end = min(range(peak + 1, min(after, peak + 50)), key=lambda i: smooth[i])
+        if end - start >= 25:
+            found.append((start, end, smooth[peak], max(smooth[start], smooth[end]) / smooth[peak]))
+    usual = sorted(f[2] for f in found)[len(found) // 2]
+    found.sort(key=lambda f: f[3] + 0.5 * abs(math.log(f[2] / usual)))
+    result = []
+    for start, end, _, _ in found[:count]:
+        cut = samples[start * BLOCK:end * BLOCK]
+        rise, fall, n = int(0.015 * RATE), int(0.09 * RATE), len(cut)
+        cut = [s * min(1, i / rise) * min(1, (n - i) / fall) for i, s in enumerate(cut)]
+        loud = loudness(cut)
+        result.append([0.045 * s / loud for s in cut])
+    return result
+
+
+def loop(channels, start, seconds, blend):
+    """Blends what follows the loop into its beginning, so the end runs into the start."""
+    n, tail, first = int(seconds * RATE), int(blend * RATE), int(start * RATE)
     out = []
-    for x in samples:
-        y += a * (x - y)
-        out.append(y)
-    return out
+    for samples in channels:
+        cut = samples[first:first + n + tail]
+        for i in range(tail):
+            t = i / tail * math.pi / 2
+            cut[i] = cut[i] * math.sin(t) + cut[n + i] * math.cos(t)
+        out.append(cut[:n])
+    loud = max(loudness(c) for c in out)
+    return [[0.055 * s / loud for s in c] for c in out]
 
 
-def bandpass(samples, center, q):
-    """center is a number, or a function of the sample index."""
-    low = band = 0.0
-    out = []
-    f = 2 * math.sin(math.pi * (center(0) if callable(center) else center) / RATE)
-    for i, x in enumerate(samples):
-        if callable(center) and i % 64 == 0:
-            f = 2 * math.sin(math.pi * center(i) / RATE)
-        low += f * band
-        band += f * (x - low - band / q)
-        out.append(band / q)
-    return out
+def calmest(samples, seconds):
+    """Start of the stretch with the fewest sudden noises."""
+    size = RATE // 10
+    levels = [max(map(abs, samples[i:i + size])) for i in range(0, len(samples) - size, size)]
+    n = int(seconds * 10)
+    return min(range(0, len(levels) - n, 10), key=lambda i: max(levels[i:i + n]) / (sum(levels[i:i + n]) / n)) / 10
 
 
-def noise(rng, seconds):
-    return [rng.uniform(-1, 1) for _ in range(int(seconds * RATE))]
-
-
-def drift(rng, seconds):
-    """Slow random movement from 0 to 1 that repeats after the given time."""
-    waves = [(k, rng.uniform(0, 2 * math.pi), 1 / k ** 0.6) for k in range(1, 8)]
-    total = sum(w[2] for w in waves)
-    return lambda i: 0.5 + 0.8 * sum(a * math.sin(2 * math.pi * k * i / (seconds * RATE) + p) for k, p, a in waves) / total
-
-
-def loop(samples, seconds):
-    """Blends the extra tail into the start, so the end runs into the beginning."""
-    n = int(seconds * RATE)
-    tail = len(samples) - n
-    out = samples[:n]
-    for i in range(tail):
-        t = i / tail * math.pi / 2
-        out[i] = samples[i] * math.sin(t) + samples[n + i] * math.cos(t)
-    return out
-
-
-def normalize(samples, peak):
-    scale = peak / max(1e-9, max(abs(s) for s in samples))
-    return [s * scale for s in samples]
-
-
-def wind_channel(seed):
-    seconds, extra = 40, 4
-    shared, rng = random.Random(7), random.Random(seed)
-    gust, pitch, whistle = (drift(shared, seconds) for _ in range(3))
-    rumble = lowpass(lowpass(noise(rng, seconds + extra), 140), 140)
-    hush = bandpass(noise(rng, seconds + extra), lambda i: 260 + 320 * pitch(i), 0.8)
-    air = bandpass(noise(rng, seconds + extra), lambda i: 620 + 380 * whistle(i), 9)
-    mix = []
-    for i in range(len(rumble)):
-        g = max(0.0, gust(i))
-        mix.append(rumble[i] * (2.2 + 2.5 * g) + hush[i] * (0.15 + 0.75 * g * g) + air[i] * 0.5 * g ** 3)
-    return loop(mix, seconds)
-
-
-def water():
-    seconds, extra = 24, 3
-    rng = random.Random(21)
-    bed = loop(lowpass(noise(rng, seconds + extra), 320), seconds)
-    n = len(bed)
-    out = [s * 0.10 for s in bed]
-    t = 0.0
-    while t < seconds - 0.8:
-        length, size = rng.uniform(1.2, 2.4), rng.uniform(0.4, 1.0)
-        splash = bandpass(noise(rng, length), lambda i: 420 + 900 * math.exp(-i / (0.5 * RATE)), 0.7)
-        start = int(t * RATE)
-        for i, s in enumerate(splash):
-            u = i / len(splash)
-            out[(start + i) % n] += s * size * math.sin(math.pi * u ** 0.55) ** 2 * 0.8
-        for _ in range(rng.randint(2, 6)):
-            at, pitch, life = start + int(rng.uniform(0.2, length) * RATE), rng.uniform(260, 640), rng.uniform(0.03, 0.08)
-            level = size * rng.uniform(0.02, 0.07)
-            for i in range(int(life * 5 * RATE)):
-                s = i / RATE
-                out[(at + i) % n] += level * min(1, s / 0.004) * math.exp(-s / life) * math.sin(2 * math.pi * pitch * s * (1 + 3 * s))
-        t += rng.uniform(1.3, 3.0)
-    return out
-
-
-def snow_step(seed):
-    rng = random.Random(100 + seed)
-    n = int(0.42 * RATE)
-    grains = [0.0] * n
-    for center, spread, count in ((0.07, 0.030, 70), (0.20, 0.045, 110)):
-        for _ in range(count):
-            at = int(max(0.004, rng.gauss(center, spread)) * RATE)
-            level, length = rng.uniform(0.2, 1) ** 2, rng.randint(40, 260)
-            for i in range(min(length, n - at)):
-                grains[at + i] += level * rng.uniform(-1, 1) * (1 - i / length)
-    crunch = bandpass(grains, rng.uniform(1300, 1700), 0.7)
-    squeak = bandpass(grains, rng.uniform(480, 620), 2.5)
-    thump = lowpass([rng.uniform(-1, 1) * math.exp(-i / (0.035 * RATE)) for i in range(n)], 110)
-    return [(crunch[i] + 0.5 * squeak[i] + 1.5 * thump[i]) * min(1, (n - i) / 2000) for i in range(n)]
-
-
-def wood_step(seed):
-    rng = random.Random(200 + seed)
-    n = int(0.5 * RATE)
-    out = [0.0] * n
-    tune = rng.uniform(0.92, 1.08)
-    for start, force in ((0.005, 1.0), (rng.uniform(0.10, 0.13), 0.45)):
-        first = int(start * RATE)
-        for pitch, life, level in ((92, 0.070, 1.0), (168, 0.055, 0.8), (295, 0.035, 0.45), (510, 0.020, 0.25), (870, 0.012, 0.12)):
-            pitch, level = pitch * tune * rng.uniform(0.97, 1.03), level * force * rng.uniform(0.7, 1.1)
-            for i in range(n - first):
-                s = i / RATE
-                out[first + i] += level * min(1, s / 0.002) * math.exp(-s / life) * math.sin(2 * math.pi * pitch * s)
-    scuff = bandpass([rng.uniform(-1, 1) * math.exp(-i / (0.02 * RATE)) for i in range(n)], 900, 0.8)
-    return [(out[i] + 0.7 * scuff[i]) * min(1, (n - i) / 2000) for i in range(n)]
-
-
-def write(path, *channels):
+def write(path, channels):
     frames = array('h', (int(32767 * max(-1, min(1, s))) for frame in zip(*channels) for s in frame))
     with wave.open(path, 'wb') as f:
         f.setnchannels(len(channels))
@@ -141,17 +94,15 @@ def write(path, *channels):
 
 def main(folder):
     os.makedirs(folder, exist_ok=True)
-    with Pool() as pool:
-        wind = pool.map_async(wind_channel, (1, 2))
-        lap = pool.apply_async(water)
-        snow, wood = pool.map(snow_step, range(6)), pool.map(wood_step, range(6))
-        left, right = wind.get()
-        peak = max(max(map(abs, left)), max(map(abs, right)))
-        write(f'{folder}/Wind.wav', [s * 0.7 / peak for s in left], [s * 0.7 / peak for s in right])
-        write(f'{folder}/Water.wav', normalize(lap.get(), 0.7))
-    for name, steps in (('SnowStep', snow), ('WoodStep', wood)):
-        for i, step in enumerate(steps, 1):
-            write(f'{folder}/{name}{i}.wav', normalize(step, 0.7))
+    for file in os.listdir(folder):
+        os.remove(os.path.join(folder, file))
+    for recording, name, cutoff in (('snow', 'SnowStep', 120), ('pier', 'WoodStep', 60)):
+        for i, step in enumerate(steps(highpass(load(recording, 1)[0], cutoff), 10), 1):
+            write(f'{folder}/{name}{i}.wav', [step])
+    wind = [highpass(c, 45) for c in load('wind', 2)]
+    write(f'{folder}/Wind.wav', loop(wind, calmest(wind[0], 65), 60, 5))
+    water = [highpass(load('water', 1)[0], 60)]
+    write(f'{folder}/Water.wav', loop(water, 0.5, 40, 4))
 
 
 if __name__ == '__main__':

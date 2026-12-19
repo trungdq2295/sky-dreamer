@@ -10,7 +10,7 @@ MAX_HEIGHT = 1280.0
 HALF_SIZE = (RESOLUTION - 1) * SPACING / 2
 
 HEAD_X = -300.0
-HALF_WIDTH = 750.0
+HALF_WIDTH = 260.0
 
 
 def smoothstep(a, b, v):
@@ -49,7 +49,7 @@ def shore_distance(x, y):
     """Metres from the waterline: positive on land, negative at sea."""
     side = abs(y - 140 * math.sin((x - HEAD_X) / 1700.0)) - HALF_WIDTH
     behind = HEAD_X - x
-    corner = 260.0
+    corner = 160.0
     dx, dy = behind + corner, side + corner
     return math.hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - corner
 
@@ -61,10 +61,11 @@ def height(x, y):
     beach = 2.6 * smoothstep(0, 45, shore) + shore * 0.012
     beach += 0.5 * noise(x / 23, y / 23) * smoothstep(15, 60, shore)
     side = abs(y - 140 * math.sin((x - HEAD_X) / 1700.0)) - HALF_WIDTH
-    walls = smoothstep(60, 1500, side)
+    walls = smoothstep(0, 750, side)
     valley = 0.42 * smoothstep(500, 3200, HEAD_X - x)
     rise = max(walls, valley)
-    peaks = rise * (420 + 1050 * ridges(x, y))
+    # The nearest peaks stay lower, to keep the sky open above the cabin.
+    peaks = rise * (420 + 1050 * ridges(x, y)) * (0.6 + 0.4 * smoothstep(700, 2000, side))
     peaks *= 1 - 0.97 * smoothstep(2900, 3950, x)
     return min(MAX_HEIGHT - 1, beach + peaks)
 
