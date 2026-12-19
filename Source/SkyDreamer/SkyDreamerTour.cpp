@@ -3,6 +3,7 @@
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/PlayerController.h"
@@ -86,9 +87,12 @@ static bool TickTour(float)
 		}
 		else if (bBegin)
 		{
-			Player->SetPause(false);
+			if (Walk == 0)
+			{
+				FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
+				UE_LOG(LogSkyDreamer, Display, TEXT("Tour paused=%d"), World->IsPaused());
+			}
 			Player->GetPawn()->TeleportTo(GTourWalks[Walk].Location, FRotator::ZeroRotator);
-			Player->SetInputMode(FInputModeGameOnly());
 			Player->SetControlRotation(FRotator::ZeroRotator);
 			if (GTourWalks[Walk].bRun)
 			{

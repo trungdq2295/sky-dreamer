@@ -208,7 +208,7 @@ def build_sound(sounds):
         audio.set_editor_property('pitch_multiplier', pitch)
         return audio
 
-    play('Wind', sounds['Wind'], (-385, 0, 10), 0.28).set_editor_property('allow_spatialization', False)
+    play('Wind', sounds['Wind'], (-385, 0, 10), 0.35).set_editor_property('allow_spatialization', False)
     # Different pitches keep the copies of one recording from lining up.
     for x, y, pitch in ((-305, -14, 0.94), (-302, 16, 1.07), (-272, -2, 1.0), (-242, 3, 0.88)):
         audio = play('Water', sounds['Water'], (x, y, 0.2), 0.5, pitch)

@@ -1,0 +1,10 @@
+# Recordings
+
+Real field recordings from Freesound, all released under CC0 (free to use, no credit required). These are the site's preview files. `Scripts/make_sounds.py` cuts them into the sounds the game uses.
+
+| File | Recording |
+|---|---|
+| snow.mp3 | [Walking in crunchy snow](https://freesound.org/s/553122/) by MPTSound |
+| pier.mp3 | [Walking on a wooden bridge in walking boots](https://freesound.org/s/810229/) by JW_Audio |
+| wind.mp3 | [Winter wind in trees](https://freesound.org/s/261226/) by lwdickens |
+| water.mp3 | [Water lapping under a dock](https://freesound.org/s/574869/) by TRP |
