@@ -55,6 +55,14 @@ void ASkyDreamerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+
+	CameraBoom->TargetArmLength = 0.f;
+	CameraBoom->SocketOffset = FVector::ZeroVector;
+	CameraBoom->TargetOffset = FVector(0.f, 0.f, 72.f);
+	CameraBoom->bDoCollisionTest = false;
+	GetMesh()->SetOwnerNoSee(true);
+	GetMesh()->bCastHiddenShadow = true;
+	GetMesh()->MarkRenderStateDirty();
 }
 
 void ASkyDreamerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
