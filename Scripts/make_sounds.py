@@ -38,16 +38,17 @@ def loudness(samples):
     return math.sqrt(sum(s * s for s in samples) / max(1, len(samples)))
 
 
-def steps(samples, count):
-    """The cleanest single steps: quiet at both ends and close to the usual loudness."""
+def steps(samples, count, size=1):
+    """The cleanest single steps: quiet at both ends and close to the usual loudness. A larger size finds longer sounds."""
     levels = [loudness(samples[i:i + BLOCK]) for i in range(0, len(samples) - BLOCK, BLOCK)]
-    smooth = [sum(levels[max(0, i - 6):i + 7]) / len(levels[max(0, i - 6):i + 7]) for i in range(len(levels))]
-    peaks = [i for i in range(30, len(smooth) - 60) if smooth[i] == max(smooth[i - 20:i + 21])]
+    near = 6 * size
+    smooth = [sum(levels[max(0, i - near):i + near + 1]) / len(levels[max(0, i - near):i + near + 1]) for i in range(len(levels))]
+    peaks = [i for i in range(30 * size, len(smooth) - 60 * size) if smooth[i] == max(smooth[i - 20 * size:i + 20 * size + 1])]
     found = []
     for before, peak, after in zip(peaks, peaks[1:], peaks[2:]):
-        start = min(range(max(before, peak - 35), peak), key=lambda i: smooth[i])
-        end = min(range(peak + 1, min(after, peak + 50)), key=lambda i: smooth[i])
-        if end - start >= 25:
+        start = min(range(max(before, peak - 35 * size), peak), key=lambda i: smooth[i])
+        end = min(range(peak + 1, min(after, peak + 50 * size)), key=lambda i: smooth[i])
+        if end - start >= 25 * size:
             found.append((start, end, smooth[peak], max(smooth[start], smooth[end]) / smooth[peak]))
     usual = sorted(f[2] for f in found)[len(found) // 2]
     found.sort(key=lambda f: f[3] + 0.5 * abs(math.log(f[2] / usual)))
@@ -96,8 +97,9 @@ def main(folder):
     os.makedirs(folder, exist_ok=True)
     for file in os.listdir(folder):
         os.remove(os.path.join(folder, file))
-    for recording, name, cutoff in (('snow', 'SnowStep', 120), ('pier', 'WoodStep', 60)):
-        for i, step in enumerate(steps(highpass(load(recording, 1)[0], cutoff), 10), 1):
+    for recording, name, cutoff, size in (('snow', 'SnowStep', 120, 1), ('pier', 'WoodStep', 60, 1),
+                                          ('wade', 'WaterStep', 120, 1), ('swim', 'SwimStroke', 80, 3)):
+        for i, step in enumerate(steps(highpass(load(recording, 1)[0], cutoff), 10, size), 1):
             write(f'{folder}/{name}{i}.wav', [step])
     wind = [highpass(c, 45) for c in load('wind', 2)]
     write(f'{folder}/Wind.wav', loop(wind, calmest(wind[0], 65), 60, 5))

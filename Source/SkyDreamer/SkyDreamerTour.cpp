@@ -30,11 +30,14 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("7_forest"), FVector(-52000, 3000, 700), FRotator(16, 20, 0) },
 };
 
-static const struct FTourWalk { const TCHAR* Name; FVector Location; bool bRun; } GTourWalks[] = {
+static const struct FTourWalk { const TCHAR* Name; FVector Location; bool bRun; float Yaw = 0; } GTourWalks[] = {
 	{ TEXT("walk_snow"), FVector(-38500, 400, 480), false },
 	{ TEXT("walk_pier"), FVector(-30500, 0, 220), false },
 	{ TEXT("run_pier"), FVector(-31500, 0, 220), true },
 	{ TEXT("into_tree"), FVector(-45366, 2660, 655), false },
+	{ TEXT("into_sea"), FVector(-30800, 3000, 150), true },
+	{ TEXT("out_of_sea"), FVector(-28700, 3000, -50), true, 180 },
+	{ TEXT("off_pier"), FVector(-24800, 0, 220), true },
 };
 
 static bool TickTour(float)
@@ -96,7 +99,7 @@ static bool TickTour(float)
 				UE_LOG(LogSkyDreamer, Display, TEXT("Tour paused=%d"), World->IsPaused());
 			}
 			Player->GetPawn()->TeleportTo(GTourWalks[Walk].Location, FRotator::ZeroRotator);
-			Player->SetControlRotation(FRotator::ZeroRotator);
+			Player->SetControlRotation(FRotator(0, GTourWalks[Walk].Yaw, 0));
 			if (GTourWalks[Walk].bRun)
 			{
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Pressed, 1.f));
@@ -109,6 +112,7 @@ static bool TickTour(float)
 		{
 			UAudioMixerBlueprintLibrary::StopRecordingOutput(World, EAudioRecordingExportType::WavFile, GTourWalks[Walk].Name, Folder);
 			UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s speed %.0f reached %s"), GTourWalks[Walk].Name, Player->GetPawn()->GetVelocity().Size2D(), *Player->GetPawn()->GetActorLocation().ToString());
+			FScreenshotRequest::RequestScreenshot(FPaths::Combine(Output, FString(GTourWalks[Walk].Name) + TEXT(".png")), false, false);
 			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.f));
 			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Released, 0.f));
 			Next = Now + 2;

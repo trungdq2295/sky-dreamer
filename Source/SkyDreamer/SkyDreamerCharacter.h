@@ -47,11 +47,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Movement", meta=(ForceUnits="cm/s"))
 	float RunSpeed = 450.f;
 
+	UPROPERTY(EditAnywhere, Category="Movement", meta=(ForceUnits="cm/s"))
+	float SwimSpeed = 90.f;
+
+	UPROPERTY(EditAnywhere, Category="Movement", meta=(ForceUnits="cm/s"))
+	float FastSwimSpeed = 150.f;
+
+	UPROPERTY(EditAnywhere, Category="Movement", meta=(ForceUnits="cm"))
+	float WaterLevel = 0.f;
+
 	UPROPERTY(EditAnywhere, Category="Sound")
 	TArray<TObjectPtr<USoundBase>> SnowSteps;
 
 	UPROPERTY(EditAnywhere, Category="Sound")
 	TArray<TObjectPtr<USoundBase>> WoodSteps;
+
+	UPROPERTY(EditAnywhere, Category="Sound")
+	TArray<TObjectPtr<USoundBase>> WaterSteps;
+
+	UPROPERTY(EditAnywhere, Category="Sound")
+	TArray<TObjectPtr<USoundBase>> SwimStrokes;
 
 	/** Move Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
@@ -79,6 +94,15 @@ protected:
 	virtual void Landed(const FHitResult& Hit) override;
 
 	void PlayStep(float Volume);
+
+	void UpdateSwimming();
+
+	/** How far the feet are below the surface. */
+	float WaterDepth() const;
+
+	bool bSwimming = false;
+
+	bool bRunning = false;
 
 	float DistanceSinceStep = 0.f;
 

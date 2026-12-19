@@ -194,7 +194,8 @@ def import_sounds():
 def add_footsteps(sounds):
     path = '/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter'
     character = unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C'))
-    for setting, prefix in (('snow_steps', 'SnowStep'), ('wood_steps', 'WoodStep')):
+    for setting, prefix in (('snow_steps', 'SnowStep'), ('wood_steps', 'WoodStep'),
+                            ('water_steps', 'WaterStep'), ('swim_strokes', 'SwimStroke')):
         character.set_editor_property(setting, [s for name, s in sounds.items() if name.startswith(prefix)])
     assets.save_asset(path, only_if_is_dirty=False)
 
@@ -446,7 +447,8 @@ if assets.does_asset_exist(MAP):
 levels.new_level(MAP)
 build_land(snow)
 plant_forest()
-place('Sea', PLANE, water, (0, 0, 0), (60000, 60000, 1))
+sea = place('Sea', PLANE, water, (0, 0, 0), (60000, 60000, 1))
+sea.static_mesh_component.set_collision_profile_name('NoCollision')
 build_shore(red, wood, trim, snow, window)
 build_sky()
 build_aurora()
