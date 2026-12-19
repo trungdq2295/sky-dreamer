@@ -26,12 +26,15 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("5_pier_north"), FVector(-24600, 0, 220), FRotator(6, 0, 0) },
 	{ TEXT("6_pier_up"), FVector(-24600, 0, 220), FRotator(60, 0, 0) },
 	{ TEXT("7_pier_back"), FVector(-24600, 0, 220), FRotator(4, 180, 0) },
+	{ TEXT("7_tree"), FVector(-45366, 2660, 655), FRotator(12, 0, 0) },
+	{ TEXT("7_forest"), FVector(-52000, 3000, 700), FRotator(16, 20, 0) },
 };
 
 static const struct FTourWalk { const TCHAR* Name; FVector Location; bool bRun; } GTourWalks[] = {
 	{ TEXT("walk_snow"), FVector(-38500, 400, 480), false },
 	{ TEXT("walk_pier"), FVector(-30500, 0, 220), false },
 	{ TEXT("run_pier"), FVector(-31500, 0, 220), true },
+	{ TEXT("into_tree"), FVector(-45366, 2660, 655), false },
 };
 
 static bool TickTour(float)

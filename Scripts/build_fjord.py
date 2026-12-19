@@ -1,4 +1,5 @@
 """Builds /Game/Maps/Fjord from scratch. Run through Scripts/build_fjord.sh."""
+import json
 import os
 import sys
 
@@ -220,6 +221,125 @@ def build_sound(sounds):
         audio.set_editor_property('attenuation_overrides', falloff)
 
 
+def import_file(file, folder, name=None):
+    task = unreal.AssetImportTask()
+    name = name or os.path.splitext(os.path.basename(file))[0]
+    for key, value in dict(filename=file, destination_path=folder, destination_name=name,
+                           automated=True, replace_existing=True, save=False).items():
+        task.set_editor_property(key, value)
+    tools.import_asset_tasks([task])
+    return unreal.load_asset(f'{folder}/{name}')
+
+
+def texture(name, compression, srgb):
+    result = import_file(os.path.join(PROJECT, 'Art', name + '.png'), '/Game/Trees')
+    result.set_editor_property('compression_settings', compression)
+    result.set_editor_property('srgb', srgb)
+    assets.save_loaded_asset(result, only_if_is_dirty=False)
+    return result
+
+
+def sample(material, image, kind):
+    node = materials.create_material_expression(material, unreal.MaterialExpressionTextureSample)
+    node.set_editor_property('texture', image)
+    node.set_editor_property('sampler_type', kind)
+    return node
+
+
+def bough_material():
+    color = texture('T_Bough', unreal.TextureCompressionSettings.TC_DEFAULT, True)
+    snow = texture('T_BoughSnow', unreal.TextureCompressionSettings.TC_MASKS, False)
+    # Keeps far branches from thinning out to nothing.
+    color.set_editor_property('do_scale_mips_for_alpha_coverage', True)
+    color.set_editor_property('alpha_coverage_thresholds', unreal.Vector4(0, 0, 0, 0.4))
+    assets.save_loaded_asset(color, only_if_is_dirty=False)
+    m = new_material('M_Bough')
+    materials.set_material_usage(m, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
+    m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    m.set_editor_property('two_sided', True)
+    m.set_editor_property('opacity_mask_clip_value', 0.4)
+    needles = sample(m, color, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    mask = sample(m, snow, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    side = materials.create_material_expression(m, unreal.MaterialExpressionTwoSidedSign)
+    position = materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition)
+    root = materials.create_material_expression(m, unreal.MaterialExpressionObjectPositionWS)
+    time = materials.create_material_expression(m, unreal.MaterialExpressionTime)
+    facing = materials.create_material_expression(m, unreal.MaterialExpressionVertexNormalWS)
+    look = {'Needles': needles, 'Mask': mask, 'Side': side, 'N': facing}
+    base = custom(m, 'return lerp(Needles * 0.75, float3(0.82, 0.86, 0.92), Mask.b * (N.z < 0.5 ? 0.4 : Side > 0 ? 1 : 0.12));',
+                  unreal.CustomMaterialOutputType.CMOT_FLOAT3, look)
+    through = custom(m, 'return Needles * 0.35 * (1 - Mask.b);', unreal.CustomMaterialOutputType.CMOT_FLOAT3, look)
+    # Stands in for moonlight bounced off the snow, because Lumen is off (see DefaultEngine.ini).
+    fill = custom(m, 'return Base * float3(0.9, 1, 1.0) * 0.011;', unreal.CustomMaterialOutputType.CMOT_FLOAT3, {'Base': base})
+    normal = custom(m, 'return normalize(float3(Mask.rg * 2 - 1, 1));', unreal.CustomMaterialOutputType.CMOT_FLOAT3, look)
+    sway = custom(m, """
+float height = max(0, P.z - R.z) / 1000;
+float phase = dot(R.xy, float2(0.0013, 0.0021));
+float bend = height * height * (2.2 * sin(T * 0.7 + phase) + 1.1 * sin(T * 1.9 + phase * 2.3));
+float flutter = 0.5 * sin(T * 3.1 + dot(P, float3(0.021, 0.017, 0.013)));
+return float3(bend, bend * 0.5, flutter);""", unreal.CustomMaterialOutputType.CMOT_FLOAT3, {'P': position, 'R': root, 'T': time})
+    materials.connect_material_property(needles, 'A', unreal.MaterialProperty.MP_OPACITY_MASK)
+    return finish(m, base_color=base, emissive_color=fill, subsurface_color=through, normal=normal, roughness=constant(m, 0.85),
+                  specular=constant(m, 0.2), world_position_offset=sway)
+
+
+def bark_material():
+    m = new_material('M_Bark')
+    materials.set_material_usage(m, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+    color = sample(m, texture('T_Bark', unreal.TextureCompressionSettings.TC_DEFAULT, True), unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    normal = sample(m, texture('T_BarkNormal', unreal.TextureCompressionSettings.TC_NORMALMAP, False),
+                    unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    return finish(m, base_color=color, normal=normal, roughness=constant(m, 0.9))
+
+
+def plant_forest():
+    folder = os.path.join(PROJECT, 'Intermediate/Trees')
+    looks = {'Bough': bough_material(), 'Bark': bark_material()}
+    meshes = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    with open(os.path.join(folder, 'forest.json')) as f:
+        forest = json.load(f)
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    for kind in range(3):
+        name = f'Spruce{kind + 1}'
+        if assets.does_asset_exist(f'/Game/Trees/{name}'):
+            assets.delete_asset(f'/Game/Trees/{name}')
+        mesh = import_file(os.path.join(folder, name + '_0.obj'), '/Game/Trees', name)
+        nanite = mesh.get_editor_property('nanite_settings')
+        nanite.set_editor_property('enabled', False)
+        meshes.set_nanite_settings(mesh, nanite)
+        for level in (1, 2):
+            meshes.import_lod(mesh, level, os.path.join(folder, f'{name}_{level}.obj'))
+        for i, slot in enumerate(mesh.static_materials):
+            mesh.set_material(i, looks['Bark' if 'Bark' in str(slot.material_slot_name) else 'Bough'])
+        meshes.set_lod_screen_sizes(mesh, [1.0, 0.22, 0.07])
+        # Only the trunk is solid, so you can brush through the branches.
+        meshes.remove_collisions(mesh)
+        trunk = unreal.KSphylElem()
+        for key, value in dict(center=unreal.Vector(0, 0, 200), radius=(17, 13, 8)[kind], length=400).items():
+            trunk.set_editor_property(key, value)
+        body = mesh.get_editor_property('body_setup')
+        shapes = body.get_editor_property('agg_geom')
+        shapes.set_editor_property('sphyl_elems', [trunk])
+        body.set_editor_property('agg_geom', shapes)
+        assets.save_loaded_asset(mesh, only_if_is_dirty=False)
+        unreal.log_warning(f'{name}: {mesh.get_num_lods()} levels, {[mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]} '
+                           f'{[str(s.material_slot_name) for s in mesh.static_materials]} {mesh.get_bounding_box().max}')
+        path = f'/Game/Trees/FT_{name}'
+        if assets.does_asset_exist(path):
+            assets.delete_asset(path)
+        plant = tools.create_asset(f'FT_{name}', '/Game/Trees', unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory())
+        plant.set_editor_property('mesh', mesh)
+        solid = plant.get_editor_property('body_instance')
+        solid.import_text(solid.export_text().replace('CollisionEnabled=NoCollision', 'CollisionEnabled=QueryAndPhysics'))
+        solid.set_editor_property('collision_profile_name', 'BlockAll')
+        plant.set_editor_property('body_instance', solid)
+        assets.save_loaded_asset(plant, only_if_is_dirty=False)
+        spots = [unreal.Transform(unreal.Vector(x * 100, y * 100, z * 100), unreal.Rotator(0, 0, turn), unreal.Vector(size, size, size))
+                 for x, y, z, turn, size, k in forest if k == kind]
+        unreal.InstancedFoliageActor.add_instances(world, plant, spots)
+
+
 def build_land(snow):
     landscape = unreal.get_editor_subsystem(unreal.LandscapeEditorSubsystem)
     spacing = terrain.SPACING * 100
@@ -325,6 +445,7 @@ if assets.does_asset_exist(MAP):
     assets.delete_asset(MAP)
 levels.new_level(MAP)
 build_land(snow)
+plant_forest()
 place('Sea', PLANE, water, (0, 0, 0), (60000, 60000, 1))
 build_shore(red, wood, trim, snow, window)
 build_sky()
