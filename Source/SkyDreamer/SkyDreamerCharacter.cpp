@@ -11,6 +11,8 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
+#include "Engine/StaticMeshActor.h"
+#include "Kismet/GameplayStatics.h"
 #include "SkyDreamer.h"
 
 ASkyDreamerCharacter::ASkyDreamerCharacter()
@@ -63,6 +65,46 @@ void ASkyDreamerCharacter::BeginPlay()
 	GetMesh()->SetOwnerNoSee(true);
 	GetMesh()->bCastHiddenShadow = true;
 	GetMesh()->MarkRenderStateDirty();
+}
+
+void ASkyDreamerCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	const float Speed = GetVelocity().Size2D();
+	if (Speed < 10.f || !GetCharacterMovement()->IsMovingOnGround())
+	{
+		return;
+	}
+	DistanceSinceStep += Speed * DeltaSeconds;
+	const float Running = FMath::GetRangePct(WalkSpeed, RunSpeed, Speed);
+	if (DistanceSinceStep >= FMath::Lerp(80.f, 150.f, FMath::Clamp(Running, 0.f, 1.f)))
+	{
+		DistanceSinceStep = 0.f;
+		PlayStep(FMath::Lerp(1.f, 1.3f, FMath::Clamp(Running, 0.f, 1.f)));
+	}
+}
+
+void ASkyDreamerCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	DistanceSinceStep = 0.f;
+	PlayStep(1.4f);
+}
+
+void ASkyDreamerCharacter::PlayStep(float Volume)
+{
+	FFindFloorResult Floor;
+	GetCharacterMovement()->FindFloor(GetCapsuleComponent()->GetComponentLocation(), Floor, false);
+	const bool bWood = Cast<AStaticMeshActor>(Floor.HitResult.GetActor()) != nullptr;
+	const TArray<TObjectPtr<USoundBase>>& Steps = bWood ? WoodSteps : SnowSteps;
+	if (Steps.IsEmpty())
+	{
+		return;
+	}
+	const int32 Index = FMath::RandHelper(Steps.Num());
+	UGameplayStatics::PlaySound2D(this, Steps[Index], Volume * FMath::FRandRange(0.8f, 1.f), FMath::FRandRange(0.93f, 1.07f));
+	UE_LOG(LogSkyDreamer, Verbose, TEXT("Step on %s"), bWood ? TEXT("wood") : TEXT("snow"));
 }
 
 void ASkyDreamerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

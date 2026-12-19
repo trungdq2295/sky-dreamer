@@ -1,8 +1,10 @@
 #include "SkyDreamer.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerInput.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -11,7 +13,8 @@
 
 #if !UE_BUILD_SHIPPING
 
-// Launch with -Tour=<name> to photograph the game from several places into Screenshots/<name>, then quit.
+// Launch with -Tour=<name> to photograph the game from several places and record its sound while walking
+// into Screenshots/<name>, then quit.
 // The packaged app can break in ways the editor does not.
 static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; } GTourStops[] = {
 	{ TEXT("0_start"), FVector::ZeroVector, FRotator::ZeroRotator },
@@ -22,6 +25,11 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("5_pier_north"), FVector(-24600, 0, 220), FRotator(6, 0, 0) },
 	{ TEXT("6_pier_up"), FVector(-24600, 0, 220), FRotator(60, 0, 0) },
 	{ TEXT("7_pier_back"), FVector(-24600, 0, 220), FRotator(4, 180, 0) },
+};
+
+static const struct FTourWalk { const TCHAR* Name; FVector Location; float Yaw; } GTourWalks[] = {
+	{ TEXT("walk_snow"), FVector(-38500, 400, 480), 0 },
+	{ TEXT("walk_pier"), FVector(-30500, 0, 220), 0 },
 };
 
 static bool TickTour(float)
@@ -40,6 +48,12 @@ static bool TickTour(float)
 	{
 		return true;
 	}
+	const int32 Walk = Step / 2 - int32(UE_ARRAY_COUNT(GTourStops)) - 1;
+	if (Step % 2 == 1 && Walk >= 0 && Walk < int32(UE_ARRAY_COUNT(GTourWalks)))
+	{
+		Player->GetPawn()->AddMovementInput(FRotator(0, GTourWalks[Walk].Yaw, 0).Vector());
+	}
+
 	const double Now = FPlatformTime::Seconds();
 	if (Next == 0)
 	{
@@ -51,11 +65,44 @@ static bool TickTour(float)
 	}
 
 	const int32 Stop = Step / 2;
-	if (Stop >= UE_ARRAY_COUNT(GTourStops))
+	if (Walk >= int32(UE_ARRAY_COUNT(GTourWalks)))
 	{
 		UE_LOG(LogSkyDreamer, Display, TEXT("Tour finished"));
 		FPlatformMisc::RequestExit(false);
 		return false;
+	}
+	if (Walk >= -1)
+	{
+		const FString Output = FPaths::Combine(FPaths::ScreenShotDir(), Folder);
+		const bool bBegin = Step % 2 == 0;
+		if (Walk == -1)
+		{
+			if (bBegin)
+			{
+				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Escape, IE_Pressed, 1.f));
+			}
+			else
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::Combine(Output, TEXT("8_pause.png")), true, false);
+				UE_LOG(LogSkyDreamer, Display, TEXT("Tour paused=%d"), World->IsPaused());
+			}
+			Next = Now + 2;
+		}
+		else if (bBegin)
+		{
+			Player->SetPause(false);
+			Player->GetPawn()->TeleportTo(GTourWalks[Walk].Location, FRotator::ZeroRotator);
+			UAudioMixerBlueprintLibrary::StartRecordingOutput(World, 10.f);
+			Next = Now + 10;
+		}
+		else
+		{
+			UAudioMixerBlueprintLibrary::StopRecordingOutput(World, EAudioRecordingExportType::WavFile, GTourWalks[Walk].Name, Folder);
+			UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s reached %s"), GTourWalks[Walk].Name, *Player->GetPawn()->GetActorLocation().ToString());
+			Next = Now + 2;
+		}
+		++Step;
+		return true;
 	}
 	if (Step % 2 == 0)
 	{

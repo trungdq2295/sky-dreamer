@@ -47,6 +47,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Movement", meta=(ForceUnits="cm/s"))
 	float RunSpeed = 450.f;
 
+	UPROPERTY(EditAnywhere, Category="Sound")
+	TArray<TObjectPtr<USoundBase>> SnowSteps;
+
+	UPROPERTY(EditAnywhere, Category="Sound")
+	TArray<TObjectPtr<USoundBase>> WoodSteps;
+
 	/** Move Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* MoveAction;
@@ -67,6 +73,14 @@ public:
 protected:
 
 	virtual void BeginPlay() override;
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	virtual void Landed(const FHitResult& Hit) override;
+
+	void PlayStep(float Volume);
+
+	float DistanceSinceStep = 0.f;
 
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
