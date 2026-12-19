@@ -5,3 +5,5 @@
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_PRIMARY_GAME_MODULE( FDefaultGameModuleImpl, SkyDreamer, "SkyDreamer" );
+
+DEFINE_LOG_CATEGORY(LogSkyDreamer)

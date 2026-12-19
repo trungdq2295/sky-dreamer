@@ -5,3 +5,4 @@ Saved/
 *.xcworkspace/
 *.xcodeproj/
 .DS_Store
+__pycache__/
