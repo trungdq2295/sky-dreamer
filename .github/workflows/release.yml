@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Tag and release the next version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(Scripts/next_version.sh)
+          if [ -z "$version" ]; then
+            echo "No feat, fix or perf commits since the last version, nothing to release."
+            exit 0
+          fi
+          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --generate-notes
