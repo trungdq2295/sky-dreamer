@@ -133,6 +133,12 @@ void ASkyDreamerCharacter::DoMove(float Right, float Forward)
 
 void ASkyDreamerCharacter::DoLook(float Yaw, float Pitch)
 {
+	// Capturing the mouse at launch reports one huge movement.
+	if (GetWorld()->GetTimeSeconds() < 1.f)
+	{
+		return;
+	}
+
 	if (GetController() != nullptr)
 	{
 		// add yaw and pitch input to controller

@@ -231,6 +231,16 @@ def build_sky():
     sky.get_editor_property('exponential_height_fog_component').set_editor_property('enable_volumetric_fog', False)
     fog = sky.get_editor_property('exponential_height_fog_component')
     fog.set_fog_density(fog.get_editor_property('fog_density') * 0.4)
+    # The plugin names its star material by an old path that packaged games cannot follow.
+    if assets.does_asset_exist('/Game/Materials/MI_Stars'):
+        assets.delete_asset('/Game/Materials/MI_Stars')
+    star_material = tools.create_asset('MI_Stars', '/Game/Materials', unreal.MaterialInstanceConstant,
+                                       unreal.MaterialInstanceConstantFactoryNew())
+    materials.set_material_instance_parent(
+        star_material, unreal.load_asset('/CelestialVault/Materials/MI_Stars_EnergyConservative'))
+    assets.save_loaded_asset(star_material)
+    stars = next(c for c in sky.get_components_by_class(unreal.InstancedStaticMeshComponent) if c.get_name() == 'Stars')
+    stars.set_material(0, star_material)
     camera = sky.get_editor_property('global_post_process_volume')
     settings = camera.get_editor_property('settings')
     settings.set_editor_property('override_auto_exposure_bias', True)
