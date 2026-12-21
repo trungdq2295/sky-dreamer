@@ -10,6 +10,8 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class ASkyDreamerCampfire;
+class ASkyDreamerSeat;
 class UInputAction;
 struct FInputActionValue;
 
@@ -31,6 +33,10 @@ class ASkyDreamerCharacter : public ACharacter
 	/** Follow camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FollowCamera;
+
+	/** The player's own body, only seen while sitting */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TArray<TObjectPtr<UStaticMeshComponent>> Sitter;
 	
 protected:
 
@@ -68,6 +74,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Sound")
 	TArray<TObjectPtr<USoundBase>> SwimStrokes;
 
+	/** Legs, body, head, arms and stick */
+	UPROPERTY(EditAnywhere, Category="Sitting")
+	TArray<TObjectPtr<UStaticMesh>> SitterMeshes;
+
 	/** Move Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* MoveAction;
@@ -96,6 +106,41 @@ protected:
 	void PlayStep(float Volume);
 
 	void UpdateSwimming();
+
+	void SitOrStand();
+
+	void StandUp();
+
+	void UpdateSitting(float DeltaSeconds);
+
+	void PoseSitter();
+
+	ASkyDreamerSeat* FindSeat() const;
+
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	/** The seat in use, or null when standing. */
+	UPROPERTY()
+	TObjectPtr<ASkyDreamerSeat> Seat;
+
+	/** The fire within reach of the seat, if any. */
+	UPROPERTY()
+	TObjectPtr<ASkyDreamerCampfire> Fire;
+
+	/** Seconds since sitting down. */
+	float SitTime = 0.f;
+
+	FVector StoodAt = FVector::ZeroVector;
+
+	/** 0 looks through the eyes, 1 looks from behind the sitter. */
+	float SitView = 0.f;
+
+	/** Turns the camera around the sitter without the jumps of the first look. */
+	FVector SitCamera = FVector::ZeroVector;
+
+	TSharedPtr<class SWidget> SitHint;
+
+	float SitHintOpacity = 0.f;
 
 	/** How far the feet are below the surface. */
 	float WaterDepth() const;

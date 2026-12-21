@@ -2,6 +2,14 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.9.0 (2026-12-22)
+
+- A campfire in front of the cabin, with moving flames, sparks, a flickering glow on the snow and a real recording of a fire
+- Press E to sit on the log, in the chair by the fire or on the new bench at the end of the pier
+- While sitting you see yourself from behind, and the mouse looks all the way around
+- The sitter breathes, sighs, pokes the fire with a stick and sometimes looks up at the sky
+- Fixed thin stripes on the snow in the light of the cabin
+
 ## v0.8.0 (2026-12-21)
 
 - The night moves: stars turn, the Moon rises and sets, and midday brings the pink twilight of the polar night

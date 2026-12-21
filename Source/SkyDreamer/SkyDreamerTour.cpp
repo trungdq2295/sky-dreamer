@@ -16,8 +16,9 @@
 
 // Launch with -Tour=<name> to photograph the game from several places and record its sound while walking
 // into Screenshots/<name>, then quit.
+// Add -Only=<text> to visit just the stops with that text in their name.
 // The packaged app can break in ways the editor does not.
-static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; } GTourStops[] = {
+static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; } GTourStops[] = {
 	{ TEXT("0_start"), FVector::ZeroVector, FRotator::ZeroRotator },
 	{ TEXT("1_cabin_north"), FVector(-38500, 400, 480), FRotator(8, 0, 0) },
 	{ TEXT("2_cabin_east"), FVector(-38500, 400, 480), FRotator(20, 90, 0) },
@@ -32,6 +33,13 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("7_pier_back"), FVector(-24600, 0, 220), FRotator(4, 180, 0) },
 	{ TEXT("7_tree"), FVector(-45366, 2660, 655), FRotator(12, 0, 0) },
 	{ TEXT("7_forest"), FVector(-52000, 3000, 700), FRotator(16, 20, 0) },
+	{ TEXT("9_camp"), FVector(-37600, 200, 520), FRotator(-3, 142, 0) },
+	{ TEXT("9_log"), FVector(-38650, 1000, 520), FRotator(6, 0, 0), true },
+	{ TEXT("9_log_front"), FVector(-38650, 1000, 520), FRotator(-8, 165, 0), true },
+	{ TEXT("9_log_side"), FVector(-38650, 1000, 520), FRotator(-6, 80, 0), true },
+	{ TEXT("9_log_up"), FVector(-38650, 1000, 520), FRotator(32, 10, 0), true },
+	{ TEXT("9_chair"), FVector(-38600, 1300, 520), FRotator(-4, 250, 0), true },
+	{ TEXT("9_pier"), FVector(-24120, 0, 220), FRotator(14, 0, 0), true },
 };
 
 static const struct FTourWalk { const TCHAR* Name; FVector Location; bool bRun; float Yaw = 0; } GTourWalks[] = {
@@ -49,6 +57,7 @@ static bool TickTour(float)
 	static int32 Step = 0;
 	static double Next = 0;
 	static FString Folder;
+	static bool bStandUp = false;
 
 	if (Folder.IsEmpty() && !FParse::Value(FCommandLine::Get(), TEXT("-Tour="), Folder))
 	{
@@ -68,10 +77,34 @@ static bool TickTour(float)
 	}
 	if (Now < Next)
 	{
+		// Sitting down turns the view to the seat's own.
+		if (Step % 2 == 1 && Step / 2 < int32(UE_ARRAY_COUNT(GTourStops)) && GTourStops[Step / 2].bSit && Now > Next - 3)
+		{
+			Player->SetControlRotation(GTourStops[Step / 2].View);
+		}
+		if (bStandUp && Now > Next - 0.7)
+		{
+			bStandUp = false;
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+		}
 		return true;
 	}
 
 	const int32 Stop = Step / 2;
+	static FString Only;
+	FParse::Value(FCommandLine::Get(), TEXT("-Only="), Only);
+	if (Walk < -1 && !FString(GTourStops[Stop].Name).Contains(Only))
+	{
+		Step += 2;
+		return true;
+	}
+	if (Walk >= -1 && !Only.IsEmpty())
+	{
+		UE_LOG(LogSkyDreamer, Display, TEXT("Tour finished"));
+		FPlatformMisc::RequestExit(false);
+		return false;
+	}
 	if (Walk >= int32(UE_ARRAY_COUNT(GTourWalks)))
 	{
 		UE_LOG(LogSkyDreamer, Display, TEXT("Tour finished"));
@@ -129,6 +162,11 @@ static bool TickTour(float)
 		if (Stop > 0)
 		{
 			Player->GetPawn()->TeleportTo(GTourStops[Stop].Location, FRotator::ZeroRotator);
+			if (GTourStops[Stop].bSit)
+			{
+				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
+				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+			}
 			Player->SetControlRotation(GTourStops[Stop].View);
 		}
 		Next = Now + 4;
@@ -137,6 +175,7 @@ static bool TickTour(float)
 	{
 		UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s view %s"), GTourStops[Stop].Name, *Player->GetControlRotation().ToString());
 		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), Folder, FString(GTourStops[Stop].Name) + TEXT(".png")), false, false);
+		bStandUp = GTourStops[Stop].bSit;
 		Next = Now + 1.5;
 	}
 	++Step;

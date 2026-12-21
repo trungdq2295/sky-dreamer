@@ -14,6 +14,7 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 - The real sky over Tromsø from 19 December 2026 at 9 pm, with its stars, Milky Way and Moon, moving as the night passes
 - An aurora that drifts, sometimes dances across the whole sky, and is mirrored in the water
 - Shooting stars, and a great reindeer that appears among its stars when you look up long enough
+- A campfire by the cabin, with a log and a chair to sit and rest on
 - Snow that comes and goes by itself, light or heavy, or the weather you choose in the Esc menu
 - Real recordings of wind, water and footsteps
 - A lake you can swim in
@@ -26,6 +27,7 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 | Mouse | Look around |
 | Left Shift | Go faster |
 | Space | Jump |
+| E | Sit down by the fire or on the pier, and stand up again |
 | Esc | Pause or quit |
 
 ## Play
