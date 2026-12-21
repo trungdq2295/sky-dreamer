@@ -20,6 +20,8 @@ PLANE = unreal.load_asset('/Engine/BasicShapes/Plane')
 SPHERE = unreal.load_asset('/Engine/BasicShapes/Sphere')
 AURORA = open(os.path.join(PROJECT, 'Scripts/aurora.hlsl')).read()
 SNOW = open(os.path.join(PROJECT, 'Scripts/snow.hlsl')).read()
+CLOUDS = open(os.path.join(PROJECT, 'Scripts/clouds.hlsl')).read()
+FLAKES = open(os.path.join(PROJECT, 'Scripts/flakes.hlsl')).read()
 
 
 def new_material(name):
@@ -95,6 +97,31 @@ def aurora_settings():
     return settings
 
 
+def weather_node(material, name, is_vector=False):
+    path = '/Game/Materials/MPC_Weather'
+    settings = unreal.load_asset(path) if assets.does_asset_exist(path) else None
+    if not settings:
+        settings = tools.create_asset('MPC_Weather', '/Game/Materials', unreal.MaterialParameterCollection,
+                                      unreal.MaterialParameterCollectionFactoryNew())
+        snow = unreal.CollectionScalarParameter()
+        snow.set_editor_property('parameter_name', 'Snow')
+        drift = unreal.CollectionVectorParameter()
+        drift.set_editor_property('parameter_name', 'Drift')
+        settings.set_editor_property('scalar_parameters', [snow])
+        settings.set_editor_property('vector_parameters', [drift])
+        assets.save_loaded_asset(settings)
+    node = materials.create_material_expression(material, unreal.MaterialExpressionCollectionParameter)
+    node.set_editor_property('collection', settings)
+    node.set_editor_property('parameter_name', name)
+    if not is_vector:
+        return node
+    mask = materials.create_material_expression(material, unreal.MaterialExpressionComponentMask)
+    for channel, keep in dict(r=True, g=True, b=True, a=False).items():
+        mask.set_editor_property(channel, keep)
+    materials.connect_material_expressions(node, '', mask, '')
+    return mask
+
+
 def aurora_node(material, direction, steps):
     strength = materials.create_material_expression(material, unreal.MaterialExpressionCollectionParameter)
     strength.set_editor_property('collection', aurora_settings())
@@ -140,7 +167,8 @@ float3 v = normalize(P - C), r = reflect(v, N);
 float fresnel = 0.02 + 0.98 * pow(1 - saturate(dot(-v, N)), 5);
 float azimuth = degrees(abs(atan2(r.y, r.x)));
 float horizon = lerp(0, 32, smoothstep(5, 48, azimuth));
-return fresnel * smoothstep(horizon - 2, horizon + 4, degrees(asin(saturate(r.z))));''', N=normal)
+return fresnel * smoothstep(horizon - 2, horizon + 4, degrees(asin(saturate(r.z)))) * (1 - 0.95 * smoothstep(0.1, 0.7, Snow));''',
+                            N=normal, Snow=weather_node(m, 'Snow'))
     glow = materials.create_material_expression(m, unreal.MaterialExpressionMultiply)
     materials.connect_material_expressions(aurora_node(m, mirrored, 28), '', glow, 'A')
     materials.connect_material_expressions(facing, '', glow, 'B')
@@ -416,6 +444,62 @@ def build_sky():
     camera.set_editor_property('settings', settings)
 
 
+def cloud_material():
+    m = new_material('M_Clouds')
+    m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property('two_sided', True)
+    clouds = custom(m, CLOUDS, unreal.CustomMaterialOutputType.CMOT_FLOAT4,
+                    {'D': view_direction(m, 'return normalize(P - C);'), 'Snow': weather_node(m, 'Snow'),
+                     'T': materials.create_material_expression(m, unreal.MaterialExpressionTime)})
+    return finish(m, emissive_color=custom(m, 'return Clouds.rgb;', unreal.CustomMaterialOutputType.CMOT_FLOAT3, {'Clouds': clouds}),
+                  opacity=custom(m, 'return Clouds.a;', unreal.CustomMaterialOutputType.CMOT_FLOAT1, {'Clouds': clouds}))
+
+
+def flake_material(name, spread, size):
+    m = new_material(name)
+    m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property('two_sided', True)
+    # Drawn after the image smoothing, which would smear dots this small. That pass has no depth test, so the shader does it.
+    m.set_editor_property('translucency_pass', unreal.MaterialTranslucencyPass.MTP_AFTER_MOTION_BLUR)
+    lamp = (-391.0 * 100, 12.0 * 100, (terrain.height(-395, 12) + 1.9) * 100)
+    inputs = dict(P=materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition),
+                  C=materials.create_material_expression(m, unreal.MaterialExpressionCameraPositionWS),
+                  UV=materials.create_material_expression(m, unreal.MaterialExpressionTextureCoordinate),
+                  T=materials.create_material_expression(m, unreal.MaterialExpressionTime),
+                  Snow=weather_node(m, 'Snow'), Drift=weather_node(m, 'Drift', True),
+                  Spread=constant(m, spread), Size=constant(m, size))
+    move, light, cover = (part.split('\n', 1)[1] for part in FLAKES.split('// ---')[1:])
+    pixel = dict(P=inputs['P'], C=inputs['C'], UV=inputs['UV'], Spread=inputs['Spread'], Size=inputs['Size'],
+                 Depth=materials.create_material_expression(m, unreal.MaterialExpressionSceneDepth))
+    return finish(m, world_position_offset=custom(m, move, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs),
+                  emissive_color=custom(m, light, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                                        {'P': inputs['P'], 'Lamp': constant(m, lamp)}),
+                  opacity=custom(m, cover, unreal.CustomMaterialOutputType.CMOT_FLOAT1, pixel))
+
+
+def build_weather():
+    clouds = place('Clouds', SPHERE, cloud_material(), (0, 0, 0), (38000, 38000, 38000))
+    clouds.static_mesh_component.set_collision_profile_name('NoCollision')
+    clouds.static_mesh_component.set_editor_property('cast_shadow', False)
+    # In front of the aurora, the stars and the Moon, behind the flakes.
+    clouds.static_mesh_component.set_editor_property('translucency_sort_priority', 50)
+    mesh = import_file(os.path.join(PROJECT, 'Intermediate/Weather/Flakes.obj'), '/Game/Weather', 'Flakes')
+    nanite = mesh.get_editor_property('nanite_settings')
+    nanite.set_editor_property('enabled', False)
+    unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, nanite)
+    # The shader moves the flakes to wherever the player is, so they must never be culled.
+    for side in ('positive_bounds_extension', 'negative_bounds_extension'):
+        mesh.set_editor_property(side, unreal.Vector(2000000, 2000000, 2000000))
+    assets.save_loaded_asset(mesh, only_if_is_dirty=False)
+    for name, spread, size in (('Near', 0.8, 1.5), ('Mid', 2.0, 2.4), ('Far', 5.0, 5.0)):
+        flakes = place(f'Snowfall{name}', mesh, flake_material(f'M_Snowfall{name}', spread, size), (0, 0, 0), (1, 1, 1))
+        flakes.static_mesh_component.set_collision_profile_name('NoCollision')
+        flakes.static_mesh_component.set_editor_property('cast_shadow', False)
+        flakes.static_mesh_component.set_editor_property('translucency_sort_priority', 100)
+
+
 def build_aurora():
     dome = place('Aurora', SPHERE, aurora_material(), (0, 0, 0), (40000, 40000, 40000))
     dome.static_mesh_component.set_collision_profile_name('NoCollision')
@@ -452,6 +536,7 @@ sea.static_mesh_component.set_collision_profile_name('NoCollision')
 build_shore(red, wood, trim, snow, window)
 build_sky()
 build_aurora()
+build_weather()
 build_sound(sounds)
 start = actors.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(-385, 4, terrain.height(-385, 4) + 1.2) * 100)
 start.set_actor_label('PlayerStart')

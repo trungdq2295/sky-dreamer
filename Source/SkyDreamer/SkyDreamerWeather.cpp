@@ -1,0 +1,121 @@
+#include "SkyDreamerWeather.h"
+#include "Components/AudioComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "EngineUtils.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "SkyDreamer.h"
+
+static constexpr float LightSnow = 0.2f;
+static constexpr float HeavySnow = 1.f;
+
+void USkyDreamerWeather::OnWorldBeginPlay(UWorld& World)
+{
+	Super::OnWorldBeginPlay(World);
+	Settings = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Materials/MPC_Weather.MPC_Weather"));
+	SecondsLeft = FMath::FRandRange(5.f, 10.f) * 60.f;
+	for (TActorIterator<AActor> Actor(&World); Actor; ++Actor)
+	{
+		Actor->ForEachComponent<UActorComponent>(false, [this](UActorComponent* Component)
+		{
+			if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Component))
+			{
+				ClearLights.Add(Light, Light->Intensity);
+			}
+			else if (UAudioComponent* Sound = Cast<UAudioComponent>(Component))
+			{
+				ClearSounds.Add(Sound, Sound->VolumeMultiplier);
+			}
+			else if (UExponentialHeightFogComponent* Found = Cast<UExponentialHeightFogComponent>(Component))
+			{
+				Fog = Found;
+				ClearFog = Fog->FogDensity;
+				ClearFogColor = Fog->FogInscatteringLuminance;
+			}
+		});
+	}
+#if !UE_BUILD_SHIPPING
+	// Launch with -Snow=<0 to 1> to start in that weather and stay there.
+	if (FParse::Value(FCommandLine::Get(), TEXT("-Snow="), Snow))
+	{
+		AutoSnow = Snow;
+		SecondsLeft = MAX_flt;
+	}
+#endif
+}
+
+void USkyDreamerWeather::Choose(ESkyDreamerWeather NewChoice)
+{
+	Choice = NewChoice;
+}
+
+void USkyDreamerWeather::ChangeAutoWeather()
+{
+	if (AutoSnow > 0.f)
+	{
+		AutoSnow = 0.f;
+		SecondsLeft = FMath::FRandRange(10.f, 20.f) * 60.f;
+	}
+	else if (FMath::FRand() < 0.67f)
+	{
+		AutoSnow = LightSnow;
+		SecondsLeft = FMath::FRandRange(5.f, 10.f) * 60.f;
+	}
+	else
+	{
+		AutoSnow = HeavySnow;
+		SecondsLeft = FMath::FRandRange(3.f, 5.f) * 60.f;
+	}
+	UE_LOG(LogSkyDreamer, Display, TEXT("Weather changes to snow %.1f for %.0f s"), AutoSnow, SecondsLeft);
+}
+
+void USkyDreamerWeather::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	SecondsLeft -= DeltaSeconds;
+	if (SecondsLeft <= 0.f)
+	{
+		ChangeAutoWeather();
+	}
+
+	const bool bAuto = Choice == ESkyDreamerWeather::Auto;
+	const float Target = bAuto ? AutoSnow
+		: Choice == ESkyDreamerWeather::LightSnow ? LightSnow
+		: Choice == ESkyDreamerWeather::HeavySnow ? HeavySnow : 0.f;
+	Snow = FMath::FInterpConstantTo(Snow, Target, DeltaSeconds, bAuto ? 1.f / 90.f : 1.f / 15.f);
+
+	const float Wind = FMath::Lerp(25.f, 220.f, Snow);
+	Drift += FVector(Wind * 0.55f, Wind, -FMath::Lerp(70.f, 130.f, Snow)) * DeltaSeconds;
+
+	ApplySnow();
+}
+
+void USkyDreamerWeather::ApplySnow()
+{
+	const float Clouds = FMath::SmoothStep(0.05f, 0.7f, Snow);
+	for (const TPair<TObjectPtr<UDirectionalLightComponent>, float>& Light : ClearLights)
+	{
+		Light.Key->SetIntensity(Light.Value * FMath::Lerp(1.f, 0.6f, Clouds));
+	}
+	for (const TPair<TObjectPtr<UAudioComponent>, float>& Sound : ClearSounds)
+	{
+		// Falling snow swallows the high tones.
+		Sound.Key->SetLowPassFilterEnabled(Clouds > 0.f);
+		Sound.Key->SetLowPassFilterFrequency(FMath::Lerp(18000.f, 1500.f, FMath::Sqrt(Clouds)));
+		Sound.Key->SetVolumeMultiplier(Sound.Value * FMath::Lerp(1.f, 0.8f, Clouds));
+	}
+	if (Fog)
+	{
+		Fog->SetFogDensity(FMath::Lerp(ClearFog, 0.035f, FMath::Square(Clouds)));
+		Fog->SetFogInscatteringColor(FMath::Lerp(ClearFogColor, FLinearColor(0.0115f, 0.0135f, 0.0165f), Clouds));
+	}
+	if (Settings)
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Settings, TEXT("Snow"), Snow);
+		UKismetMaterialLibrary::SetVectorParameterValue(this, Settings, TEXT("Drift"), FLinearColor(Drift));
+	}
+}

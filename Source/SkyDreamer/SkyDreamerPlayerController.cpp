@@ -11,6 +11,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "SkyDreamer.h"
 #include "SkyDreamerPauseMenu.h"
+#include "SkyDreamerWeather.h"
 #include "TimerManager.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
@@ -80,6 +81,7 @@ void ASkyDreamerPlayerController::OpenPauseMenu()
 		return;
 	}
 	PauseMenu = SNew(SSkyDreamerPauseMenu)
+		.Weather(GetWorld()->GetSubsystem<USkyDreamerWeather>())
 		.OnResume(FSimpleDelegate::CreateUObject(this, &ASkyDreamerPlayerController::ClosePauseMenu))
 		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASkyDreamerPlayerController::QuitGame));
 	Viewport->AddViewportWidgetContent(PauseMenu.ToSharedRef(), 100);

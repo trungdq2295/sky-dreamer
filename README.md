@@ -13,6 +13,7 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 - A winter night at a fjord in northern Norway, with snowy mountains, a spruce forest, a small red cabin and a wooden pier
 - The real sky over Tromsø on 19 December 2026 at 9 pm, with its stars, Milky Way and Moon
 - An aurora that moves slowly and is mirrored in the water
+- Snow that comes and goes by itself, light or heavy, or the weather you choose in the Esc menu
 - Real recordings of wind, water and footsteps
 - A lake you can swim in
 
