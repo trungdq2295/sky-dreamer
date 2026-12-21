@@ -13,7 +13,7 @@ size *= max(1, distance(place, C) / (Size * 900));
 return place + (ResolvedView.ViewRight * corner.x - ResolvedView.ViewUp * corner.y) * size - P;
 // --- Light on a flake: cool night light and the warm lamp at the cabin. In nits.
 float3 away = (P - Lamp) / 100;
-return float3(0.050, 0.058, 0.066) + float3(1, 0.5, 0.17) * 0.8 / (dot(away, away) + 0.4);
+return float3(0.050, 0.058, 0.066) * Brightness + float3(1, 0.5, 0.17) * 0.8 / (dot(away, away) + 0.4);
 // --- Opacity: a soft dot that fades far away, at sea level and behind things.
 float far = distance(P, C);
 float dot2 = saturate(1 - 2 * length(UV - 0.5));

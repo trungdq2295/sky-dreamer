@@ -8,6 +8,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "SkyDreamer.h"
+#include "SkyDreamerSky.h"
 
 static constexpr float LightSnow = 0.2f;
 static constexpr float HeavySnow = 1.f;
@@ -97,9 +98,12 @@ void USkyDreamerWeather::Tick(float DeltaSeconds)
 void USkyDreamerWeather::ApplySnow()
 {
 	const float Clouds = FMath::SmoothStep(0.05f, 0.7f, Snow);
+	const USkyDreamerSky* Sky = GetWorld()->GetSubsystem<USkyDreamerSky>();
+	const float Brightness = Sky ? Sky->GetCloudBrightness() : 1.f;
 	for (const TPair<TObjectPtr<UDirectionalLightComponent>, float>& Light : ClearLights)
 	{
-		Light.Key->SetIntensity(Light.Value * FMath::Lerp(1.f, 0.6f, Clouds));
+		const bool bAuroraGlow = !Light.Key->IsUsedAsAtmosphereSunLight();
+		Light.Key->SetIntensity(Light.Value * FMath::Lerp(1.f, 0.6f, Clouds) * (bAuroraGlow && Sky ? Sky->GetAuroraStrength() : 1.f));
 	}
 	for (const TPair<TObjectPtr<UAudioComponent>, float>& Sound : ClearSounds)
 	{
@@ -111,11 +115,12 @@ void USkyDreamerWeather::ApplySnow()
 	if (Fog)
 	{
 		Fog->SetFogDensity(FMath::Lerp(ClearFog, 0.035f, FMath::Square(Clouds)));
-		Fog->SetFogInscatteringColor(FMath::Lerp(ClearFogColor, FLinearColor(0.0115f, 0.0135f, 0.0165f), Clouds));
+		Fog->SetFogInscatteringColor(FMath::Lerp(ClearFogColor, FLinearColor(0.0115f, 0.0135f, 0.0165f) * Brightness, Clouds));
 	}
 	if (Settings)
 	{
 		UKismetMaterialLibrary::SetScalarParameterValue(this, Settings, TEXT("Snow"), Snow);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Settings, TEXT("CloudBrightness"), Brightness);
 		UKismetMaterialLibrary::SetVectorParameterValue(this, Settings, TEXT("Drift"), FLinearColor(Drift));
 	}
 }

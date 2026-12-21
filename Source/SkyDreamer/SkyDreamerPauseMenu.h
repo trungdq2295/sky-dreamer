@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 
+class USkyDreamerSky;
 class USkyDreamerWeather;
 
 class SSkyDreamerPauseMenu : public SCompoundWidget
@@ -10,6 +11,7 @@ class SSkyDreamerPauseMenu : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SSkyDreamerPauseMenu) {}
 		SLATE_ARGUMENT(TWeakObjectPtr<USkyDreamerWeather>, Weather)
+		SLATE_ARGUMENT(TWeakObjectPtr<USkyDreamerSky>, Sky)
 		SLATE_EVENT(FSimpleDelegate, OnResume)
 		SLATE_EVENT(FSimpleDelegate, OnQuit)
 	SLATE_END_ARGS()
@@ -21,7 +23,14 @@ public:
 
 private:
 	TSharedRef<SWidget> MakeButton(const FText& Label, FSimpleDelegate Action, TFunction<bool()> IsChosen = nullptr);
-	TSharedRef<SWidget> MakeWeatherRow(TWeakObjectPtr<USkyDreamerWeather> Weather);
+
+	struct FOption
+	{
+		FText Label;
+		TFunction<void()> Choose;
+		TFunction<bool()> IsChosen;
+	};
+	TSharedRef<SWidget> MakeRow(const FText& Label, const TArray<FOption>& Options);
 
 	FSimpleDelegate OnResume;
 };

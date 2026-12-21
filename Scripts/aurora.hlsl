@@ -1,4 +1,4 @@
-// Inputs: D view direction (X north, Z up), T seconds, Strength, Steps. Returns nits.
+// Inputs: D view direction (X north, Z up), T seconds, Strength, Mood, Burst 0 to 1, Steps. Returns nits.
 struct FAurora
 {
 	float Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -9,12 +9,13 @@ struct FAurora
 		return lerp(Hash(float2(i, row)), Hash(float2(i + 1, row)), f);
 	}
 	// Brightness of the curtains above a ground position in km.
-	float Curtains(float2 p, float t)
+	float Curtains(float2 p, float t, float burst)
 	{
 		float total = 0;
 		for (int i = 0; i < 3; i++)
 		{
 			float north = i == 0 ? 70 : (i == 1 ? 175 : 340);
+			north -= burst * (i == 0 ? 85 : 60);
 			float y = p.y + i * 137;
 			float fold = 34 * sin(y / 120 + t * 0.013 + i * 2.1)
 				+ 13 * sin(y / 34 + 1.8 * sin(y / 71 - t * 0.021) + t * 0.035)
@@ -23,12 +24,12 @@ struct FAurora
 			float across = (p.x - north - fold) / width;
 			float sheet = exp(-across * across);
 			float rays = 0.35 + 0.65 * Noise(y / 2.6 + t * 0.35, i) * (0.5 + Noise(y / 9 - t * 0.22, i + 7));
-			float patches = smoothstep(0.08, 0.7, Noise(y / 85 + t * 0.016, i + 13));
+			float patches = smoothstep(0.08 - 0.4 * burst, 0.7 - 0.2 * burst, Noise(y / 85 + t * 0.016, i + 13));
 			total += sheet * rays * patches * (i == 0 ? 1 : 0.75);
 		}
 		return total;
 	}
-	float3 March(float3 d, float t, int steps, float jitter)
+	float3 March(float3 d, float t, float burst, int steps, float jitter)
 	{
 		if (d.z < 0.02) return 0;
 		const float R = 6371;
@@ -41,7 +42,7 @@ struct FAurora
 			float s = -R * d.z + sqrt(R * R * d.z * d.z + 2 * R * h + h * h);
 			float ds = previous < 0 ? 0 : min(s - previous, 40);
 			previous = s;
-			float glow = Curtains(d.xy * s, t) * ds;
+			float glow = Curtains(d.xy * s, t, burst) * ds;
 			float low = smoothstep(96, 108, h);
 			float3 color = float3(0.10, 1.0, 0.36) * low * exp(-max(h - 108, 0) / 32)
 				+ float3(0.75, 0.10, 0.42) * 0.30 * smoothstep(125, 210, h) * exp(-max(h - 210, 0) / 60)
@@ -53,4 +54,4 @@ struct FAurora
 };
 FAurora Aurora;
 float Jitter = InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8);
-return Aurora.March(normalize(D), T, (int)Steps, Jitter) * Strength * 0.0032;
+return Aurora.March(normalize(D), T, Burst, (int)Steps, Jitter) * Strength * Mood * 0.0032;
