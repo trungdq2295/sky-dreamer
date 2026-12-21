@@ -1,0 +1,252 @@
+"""Shapes the seated figure, the campfire, the log and the chair as OBJ files in cm, facing +X: make_camp.py <folder>
+
+Needs numpy 2.3.4. The results are kept in Art, so this only runs when a shape should change.
+"""
+import sys
+
+import numpy as np
+
+V = lambda *a: np.array(a, float)
+
+
+def noise(p, scale, seed=0):
+    q = p / scale + seed * 17.3
+    i = np.floor(q)
+    f = q - i
+    f = f * f * (3 - 2 * f)
+    total = 0
+    for c in np.ndindex(2, 2, 2):
+        h = np.sin((i + c) @ V(127.1, 311.7, 74.7)) * 43758.5453
+        total = total + (h - np.floor(h)) * np.prod(np.where(np.array(c) == 1, f, 1 - f), -1)
+    return total - 0.5
+
+
+def capsule(p, a, b, r1, r2):
+    a, b = V(*a), V(*b)
+    t = np.clip((p - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+    return np.linalg.norm(p - a - t[..., None] * (b - a), axis=-1) - (r1 + (r2 - r1) * t), t
+
+
+def ellipsoid(p, c, r):
+    q = p - V(*c)
+    k0, k1 = np.linalg.norm(q / V(*r), axis=-1), np.linalg.norm(q / V(*r) ** 2, axis=-1)
+    return k0 * (k0 - 1) / np.maximum(k1, 1e-6)
+
+
+def box(p, c, half, tilt=0.0, soft=0.8):
+    q = p - V(*c)
+    s, k = np.sin(np.radians(tilt)), np.cos(np.radians(tilt))
+    q = np.stack([q[..., 0] * k + q[..., 2] * s, q[..., 1], -q[..., 0] * s + q[..., 2] * k], -1)
+    d = np.abs(q) - V(*half) + soft
+    return np.linalg.norm(np.maximum(d, 0), axis=-1) + np.minimum(d.max(-1), 0) - soft
+
+
+def join(k, *shapes):
+    d = shapes[0]
+    for e in shapes[1:]:
+        h = np.clip(0.5 + 0.5 * (e - d) / k, 0, 1)
+        d = e * (1 - h) + d * h - k * h * (1 - h)
+    return d
+
+
+def surface(shape, low, high, step):
+    axes = [np.arange(l, h + step, step) for l, h in zip(low, high)]
+    d = shape(np.stack(np.meshgrid(*axes, indexing='ij'), -1))
+    inside = d < 0
+    n = np.array(d.shape) - 1
+    corners = [tuple(slice(c[a], c[a] + n[a]) for a in range(3)) for c in np.ndindex(2, 2, 2)]
+    count = sum(inside[c].astype(int) for c in corners)
+    cells = np.argwhere((count > 0) & (count < 8))
+    index = np.full(n, -1)
+    index[tuple(cells.T)] = np.arange(len(cells))
+    spots, hits = np.zeros((len(cells), 3)), np.zeros((len(cells), 1))
+    for a in range(3):
+        for u, v in np.ndindex(2, 2):
+            c = np.insert([u, v], a, 0)
+            e = np.insert([u, v], a, 1)
+            d0, d1 = d[tuple((cells + c).T)], d[tuple((cells + e).T)]
+            cross = (d0 < 0) != (d1 < 0)
+            t = np.where(cross, d0 / np.where(cross, d0 - d1, 1), 0)
+            spots += np.where(cross[:, None], c + t[:, None] * (e - c), 0)
+            hits += cross[:, None]
+    points = V(*low) + (cells + spots / hits) * step
+    e = 0.4 * step
+    normal = np.stack([shape(points + e * axis) - shape(points - e * axis) for axis in np.eye(3)], -1)
+    normal /= np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-9)
+    faces = []
+    for a in range(3):
+        b, c = (a + 1) % 3, (a + 2) % 3
+        first, second = [slice(None)] * 3, [slice(None)] * 3
+        first[a], second[a] = slice(0, -1), slice(1, None)
+        one, two = inside[tuple(first)], inside[tuple(second)]
+        for flip in (False, True):
+            at = np.argwhere(one & ~two if not flip else ~one & two)
+            at = at[(at[:, b] > 0) & (at[:, c] > 0) & (at[:, b] < n[b]) & (at[:, c] < n[c])]
+            ring = []
+            for db, dc in ((1, 1), (0, 1), (0, 0), (1, 0)):
+                k = at.copy()
+                k[:, b] -= db
+                k[:, c] -= dc
+                ring.append(index[tuple(k.T)])
+            faces.append(np.stack(ring[::-1] if flip else ring, -1))
+    return points, normal, np.concatenate(faces)
+
+
+def save(path, parts):
+    start = 1
+    with open(path, 'w') as f:
+        for material, (points, normals, faces) in parts.items():
+            f.write(f'usemtl {material}\n')
+            for x, y, z in points:
+                f.write(f'v {x:.2f} {-y:.2f} {z:.2f}\nvt {x / 40 + y / 90:.3f} {z / 40 + y / 60:.3f}\n')
+            for x, y, z in normals:
+                f.write(f'vn {x:.2f} {-y:.2f} {z:.2f}\n')
+            for quad in faces + start:
+                f.write('f ' + ' '.join(f'{i}/{i}/{i}' for i in quad[::-1]) + '\n')
+            start += len(points)
+    print(path, sum(len(p[2]) for p in parts.values()) * 2, 'triangles')
+
+
+def puffy(distance, along, rows):
+    return distance + 1.1 * np.exp(-((np.abs((along * rows) % 1 - 0.5) / 0.16) ** 2)) - 0.5
+
+
+# The sitter leans on the knees. SkyDreamerCharacter.cpp turns the body at the hips, the head at the neck and the arms at the elbows.
+def coat(p):
+    q = p * V(1, 0.80, 1)
+    lower, t = capsule(q, (-1, 0, 54), (7, 0, 77), 18.5, 17)
+    upper, u = capsule(q, (7, 0, 77), (24, 0, 91), 17, 14)
+    shoulders, _ = capsule(p, (24, -14, 93), (24, 14, 93), 10, 10)
+    collar, _ = capsule(p, (22, 0, 94), (32, 0, 101), 11, 10)
+    arms = []
+    for s in (-1, 1):
+        arm, v = capsule(p, (25, s * 20, 93), (38, s * 22, 68), 8.4, 7.4)
+        arms.append(puffy(arm, v, 3))
+    body = join(5, puffy(lower, t, 3), puffy(upper, u, 2), shoulders, collar)
+    # Flat underneath, where it rests on the seat.
+    return np.maximum(join(3, body, *arms) + 0.9 * noise(p, 7), 44 - p[..., 2])
+
+
+def hood(p):
+    shell = join(4, ellipsoid(p, (3.5, 0, 115), (14.5, 13.5, 15.5)), ellipsoid(p, (-2, 0, 103), (11.5, 13, 9)))
+    return np.maximum(shell, -ellipsoid(p, (19, 0, 114), (15, 9.8, 12))) + 0.9 * noise(p, 7)
+
+
+def forearms(p):
+    parts = []
+    for s in (-1, 1):
+        arm, t = capsule(p, (38, s * 22, 67), (57, s * 6.5, 62.5), 7.2, 5.4)
+        parts.append(puffy(arm, t, 3))
+    return join(1, *parts) + 0.7 * noise(p, 6)
+
+
+def hands(p):
+    parts = []
+    for s in (-1, 1):
+        parts += [capsule(p, (58, s * 5, 62.5), (65, -s * 1.5, 60.5 + s * 1.8), 4.0, 3.3)[0],
+                  capsule(p, (60, s * 3, 65.5), (66, s * 1.2, 64), 1.8, 1.6)[0]]
+    return join(1.2, *parts)
+
+
+def crooked(p):
+    return p + 2.2 * np.stack([0 * p[..., 0], np.sin(p[..., 0] / 23), np.sin(p[..., 0] / 17 + 1)], -1)
+
+
+def stick(p):
+    q = crooked(p)
+    twig = capsule(p, (126, 1, 43), (137, 9, 45), 0.9, 0.5)[0]
+    return join(1, capsule(q, (46, 0, 67), (174, 0, 27), 1.7, 1.25)[0], twig) + 0.5 * noise(p, 3)
+
+
+def fur(p):
+    result = 1e9
+    angles = np.linspace(0, 2 * np.pi, 25)
+    ring = [(13.2 + 1.5 * np.sin(a), 10.6 * np.cos(a), 114.2 + 13 * np.sin(a)) for a in angles]
+    for a, b in zip(ring, ring[1:]):
+        result = np.minimum(result, capsule(p, a, b, 3.0, 3.0)[0])
+    return result + 3.0 * noise(p, 2.1) + 1.6 * noise(p, 4.5, 2)
+
+
+def scarf(p):
+    q = p - V(6, 0, 103.5)
+    ring = np.hypot(np.hypot(q[..., 0], q[..., 1] * 1.05) - 9.5, (q[..., 2] - 0.18 * q[..., 0]) * 0.75) - 4.4
+    return ring + 0.8 * np.sin(q[..., 2] * 1.5 + 0.35 * q[..., 1]) * 0.5 + 0.8 * noise(p, 5)
+
+
+def legs(p):
+    parts = []
+    for s in (-1, 1):
+        parts += [capsule(p, (0, s * 9, 54), (42, s * 20, 53), 10, 8.2)[0], capsule(p, (42, s * 20, 53), (43, s * 23, 14), 8.2, 6.6)[0]]
+    return join(3, *parts) + 1.5 * noise(p, 6)
+
+
+def boots(p):
+    parts = []
+    for s in (-1, 1):
+        parts += [capsule(p, (43, s * 23, 9), (43, s * 23, 23), 7.6, 8.4)[0], capsule(p, (42, s * 23, 7), (55, s * 27, 6), 7, 5.8)[0]]
+    return np.maximum(join(3, *parts), -p[..., 2])
+
+
+def figure():
+    face = lambda p: join(1.6, ellipsoid(p, (8, 0, 112.5), (8.6, 7.4, 10)), ellipsoid(p, (16.6, 0, 111.4), (1.9, 1.5, 2)), *[
+        ellipsoid(p, (14.3, s * 3.6, 110.3), (2.2, 2.6, 2.0)) for s in (-1, 1)])
+    # Heavy eyelids, and brows that rise in the middle.
+    eyes = lambda p: np.min([capsule(p, (16.3, s * 1.9, 113.4), (15.0, s * 4.6, 113.0), 0.42, 0.34)[0] for s in (-1, 1)]
+                            + [capsule(p, (16.4, s * 1.8, 116.3), (15.0, s * 5.0, 115.5), 0.45, 0.3)[0] for s in (-1, 1)], 0)
+    hat = lambda p: np.maximum(ellipsoid(p, (7.6, 0, 115.5), (10.2, 9, 10)) + 0.35 * np.sin(np.arctan2(p[..., 1], p[..., 0] - 7.6) * 26), 117.4 - p[..., 2])
+    head = {'Parka': surface(hood, (-20, -20, 90), (24, 20, 136), 1.3), 'Fur': surface(fur, (4, -20, 94), (24, 20, 136), 0.9),
+            'Scarf': surface(scarf, (-14, -20, 92), (24, 20, 114), 1.1), 'Skin': surface(face, (-3, -10, 100), (21, 10, 125), 0.7),
+            'Eyes': surface(eyes, (13, -7, 111), (19, 7, 118), 0.25), 'Hat': surface(hat, (-5, -12, 114), (20, 12, 128), 0.7)}
+    ember = lambda p: capsule(crooked(p), (169, 0, 28.6), (174.6, 0, 26.8), 2.0, 1.6)[0] + 0.8 * noise(p, 2) + 2.2 * np.maximum(0, 170 - p[..., 0])
+    return {
+        'SitterLegs': {'Trousers': surface(legs, (-14, -34, 2), (56, 34, 70), 1.5), 'Boots': surface(boots, (30, -38, -3), (66, 38, 38), 1.3)},
+        'SitterBody': {'Parka': surface(coat, (-28, -38, 40), (54, 38, 118), 1.3)},
+        'SitterHead': {name: (points + V(30, 0, -1), normals, faces) for name, (points, normals, faces) in head.items()},
+        'SitterArms': {'Parka': surface(forearms, (26, -34, 52), (68, 34, 78), 1.2), 'Mittens': surface(hands, (50, -14, 52), (74, 14, 72), 0.8)},
+        'SitterStick': {'Wood': surface(stick, (40, -6, 20), (180, 14, 74), 0.7), 'Ember': surface(ember, (166, -8, 19), (180, 5, 34), 0.5)}}
+
+
+def campfire():
+    rng = np.random.default_rng(3)
+    rocks = []
+    for i in range(12):
+        a = i / 12 * 2 * np.pi + rng.uniform(-0.08, 0.08)
+        size = V(*rng.uniform(11, 17, 2), rng.uniform(9, 13))
+        rocks.append(((58 * np.cos(a), 58 * np.sin(a), size[2] * 0.45), size))
+    stones = lambda p: np.min([ellipsoid(p, c, r) for c, r in rocks], 0) + 5 * noise(p, 11) + 2 * noise(p, 5, 3)
+    ends = [(a, 34 + 6 * (i % 2)) for i, a in enumerate(np.linspace(0, 2 * np.pi, 7)[:-1] + 0.3)]
+    logs = lambda p: np.min([capsule(p, (r * np.cos(a), r * np.sin(a), 5), (-7 * np.cos(a), -7 * np.sin(a), 30 + 5 * (i % 3)), 5.6, 4.2)[0]
+                             for i, (a, r) in enumerate(ends)], 0) + 1.6 * noise(p, 4) + 1.0 * noise(p, 2, 1)
+    return {'Stone': surface(stones, (-82, -82, -3), (82, 82, 24), 2.2), 'Charred': surface(logs, (-50, -50, -3), (50, 50, 48), 1.6)}
+
+
+def log():
+    def shape(p):
+        around = np.arctan2(p[..., 2] - 22, p[..., 0])
+        round_ = np.hypot(p[..., 0], p[..., 2] - 22) - 23.5 + 0.9 * np.sin(around * 17 + 3 * noise(p, 30)) + 2.5 * noise(p * V(1, 0.35, 1), 7)
+        branch = capsule(p, (-14, 58, 30), (-32, 66, 44), 5, 4)[0]
+        return np.maximum(join(3, np.maximum(round_, np.abs(p[..., 1]) - 95), branch), p[..., 2] - 44)
+    return {'Wood': surface(shape, (-40, -98, -4), (28, 98, 50), 2.0)}
+
+
+def chair():
+    def shape(p):
+        parts = [box(p, (x, 0, 42.4 - 0.06 * (24 - x)), (4.6, 27, 1.5)) for x in (-19, -9, 1, 11, 21)]
+        parts += [box(p, (-31, y, 72 - abs(y) * 0.12), (1.4, 4.7, 37), tilt=-14) for y in (-21, -10.5, 0, 10.5, 21)]
+        parts += [box(p, (-36, 0, 88), (1.6, 27, 3), tilt=-14)]
+        for s in (-1, 1):
+            parts += [box(p, (-2, s * 32, 62), (30, 5.5, 1.5)), box(p, (22, s * 30, 30), (3.5, 2, 31)), box(p, (-24, s * 30, 30), (3.5, 2, 31)),
+                      box(p, (0, s * 28.5, 38), (27, 1.4, 4))]
+        return np.min(parts, 0) + 0.5 * noise(p * V(1, 1, 0.3), 3)
+    return {'Wood': surface(shape, (-54, -42, -3), (38, 42, 116), 1.3)}
+
+
+if __name__ == '__main__':
+    for name, parts in dict(**figure(), Campfire=campfire(), Log=log(), Chair=chair()).items():
+        save(f'{sys.argv[1]}/{name}.obj', parts)
+    # Sparks are 1 cm squares, 2 cm apart, that sparks.hlsl moves and sizes.
+    with open(f'{sys.argv[1]}/Sparks.obj', 'w') as f:
+        f.write('vn 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n')
+        for i in range(48):
+            f.write(''.join(f'v {i * 2 + u - 0.5} 0 {v - 0.5}\n' for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))))
+            f.write('f ' + ' '.join(f'{i * 4 + c}/{c}/1' for c in (1, 2, 3, 4)) + '\n')

@@ -21,6 +21,7 @@ SPHERE = unreal.load_asset('/Engine/BasicShapes/Sphere')
 AURORA = open(os.path.join(PROJECT, 'Scripts/aurora.hlsl')).read()
 SNOW = open(os.path.join(PROJECT, 'Scripts/snow.hlsl')).read()
 CLOUDS = open(os.path.join(PROJECT, 'Scripts/clouds.hlsl')).read()
+FLAMES = open(os.path.join(PROJECT, 'Scripts/flames.hlsl')).read()
 FLAKES = open(os.path.join(PROJECT, 'Scripts/flakes.hlsl')).read()
 
 
@@ -249,7 +250,7 @@ def import_sounds():
         tools.import_asset_tasks([task])
         name = file.removesuffix('.wav')
         sounds[name] = unreal.load_asset(f'/Game/Sounds/{name}')
-        sounds[name].set_editor_property('looping', name in ('Wind', 'Water'))
+        sounds[name].set_editor_property('looping', name in ('Wind', 'Water', 'Fire'))
         assets.save_loaded_asset(sounds[name], only_if_is_dirty=False)
     return sounds
 
@@ -412,6 +413,10 @@ def build_land(snow):
                                       unreal.IntPoint(32, 32), 1, 63, snow)
     landscape.import_heightmap_from_file(land, 'Layer', os.path.join(PROJECT, 'Intermediate/fjord.r16'))
     land.set_actor_label('Land')
+    # Its shadow in the light of lamps is striped, and hides the glow of the campfire.
+    land.set_editor_property('cast_shadow', False)
+    for part in land.get_components_by_class(unreal.LandscapeComponent):
+        part.set_cast_shadow(False)
 
 
 def build_shore(red, wood, trim, snow, window):
@@ -536,6 +541,109 @@ def build_weather():
         flakes.static_mesh_component.set_editor_property('translucency_sort_priority', 100)
 
 
+def flame_materials(fire):
+    """The flames at two depths, the sparks and the glowing ash."""
+    stand, burn, rise, ash = (part.split('\n', 1)[1] for part in FLAMES.split('// ---')[1:])
+    vector, spot = unreal.CustomMaterialOutputType.CMOT_FLOAT3, tuple(v * 100 for v in fire)
+
+    def glowing(name):
+        m = new_material(name)
+        m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+        m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE)
+        m.set_editor_property('two_sided', True)
+        return m, dict(P=materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition),
+                       C=materials.create_material_expression(m, unreal.MaterialExpressionCameraPositionWS),
+                       UV=materials.create_material_expression(m, unreal.MaterialExpressionTextureCoordinate),
+                       T=materials.create_material_expression(m, unreal.MaterialExpressionTime), Fire=constant(m, spot))
+
+    result = []
+    for name, near in (('M_FlameBack', -12.0), ('M_FlameFront', 14.0)):
+        m, inputs = glowing(name)
+        depth = constant(m, near)
+        result.append(finish(m, world_position_offset=custom(m, stand, vector, {**{k: inputs[k] for k in ('P', 'C', 'UV', 'Fire')}, 'Near': depth}),
+                             emissive_color=custom(m, burn, vector, {'UV': inputs['UV'], 'T': inputs['T'], 'Near': depth})))
+    m, inputs = glowing('M_Sparks')
+    result.append(finish(m, world_position_offset=custom(m, rise, vector, inputs), emissive_color=custom(
+        m, 'return float3(1, 0.36, 0.06) * 1.6 * saturate(1 - 2 * length(UV - 0.5));', vector, {'UV': inputs['UV']})))
+    m, inputs = glowing('M_Ash')
+    result.append(finish(m, emissive_color=custom(m, ash, vector, {k: inputs[k] for k in ('P', 'T', 'Fire')})))
+    return result
+
+
+def build_camp(wood, sounds):
+    x, y = -384, 10
+    fire = (x, y, terrain.height(x, y))
+    cloth = {name: plain(f'M_{name}', color, rough) for name, color, rough in (
+        ('Parka', (0.42, 0.17, 0.025), 0.75), ('Fur', (0.42, 0.34, 0.25), 0.95), ('Scarf', (0.28, 0.025, 0.02), 0.95),
+        ('Trousers', (0.03, 0.035, 0.05), 0.9), ('Boots', (0.075, 0.04, 0.02), 0.7), ('Mittens', (0.28, 0.025, 0.02), 0.95),
+        ('Skin', (0.50, 0.27, 0.18), 0.6), ('Eyes', (0.02, 0.012, 0.01), 0.8),
+        ('Hat', (0.05, 0.09, 0.16), 0.95), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95))}
+    cloth['Wood'] = wood
+    cloth['Ember'] = plain('M_Ember', (0.05, 0.02, 0.01), glow=(1.2, 0.22, 0.03))
+
+    def shape(name):
+        mesh = import_file(os.path.join(PROJECT, 'Art', name + '.obj'), '/Game/Camp', name)
+        nanite = mesh.get_editor_property('nanite_settings')
+        nanite.set_editor_property('enabled', False)
+        editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+        editor.set_nanite_settings(mesh, nanite)
+        for i, slot in enumerate(mesh.get_editor_property('static_materials')):
+            material = cloth.get(str(slot.get_editor_property('imported_material_slot_name')))
+            if material:
+                mesh.set_material(i, material)
+        assets.save_loaded_asset(mesh, only_if_is_dirty=False)
+        return mesh
+
+    def put(label, mesh, spot, yaw=0.0):
+        actor = actors.spawn_actor_from_object(mesh, unreal.Vector(*spot) * 100, unreal.Rotator(0, 0, yaw))
+        actor.set_actor_label(label)
+        return actor
+
+    def seat(spot, yaw):
+        actor = actors.spawn_actor_from_class(unreal.SkyDreamerSeat, unreal.Vector(*spot) * 100, unreal.Rotator(0, 0, yaw))
+        actor.set_actor_label('Seat')
+
+    figure = [shape('Sitter' + part) for part in ('Legs', 'Body', 'Head', 'Arms', 'Stick')]
+    path = '/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter'
+    unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C')).set_editor_property('sitter_meshes', figure)
+    assets.save_asset(path, only_if_is_dirty=False)
+
+    put('Campfire', shape('Campfire'), fire).static_mesh_component.set_collision_profile_name('BlockAll')
+    spots = [('Log', x - 2.1, y, 0.0), ('Chair', x - 1.02, y + 1.84, -61.0)]
+    log, chair = shape('Log'), shape('Chair')
+    for (name, sx, sy, yaw), mesh in zip(spots, (log, chair)):
+        put(name, mesh, (sx, sy, terrain.height(sx, sy)), yaw)
+        seat((sx, sy, terrain.height(sx, sy)), yaw)
+
+    end, deck = -240.0, 1.14
+    place('Bench', CUBE, wood, (end, 0, deck + 0.41), (0.42, 1.7, 0.06))
+    for side in (-0.7, 0.7):
+        place('BenchLeg', CUBE, wood, (end, side, deck + 0.19), (0.34, 0.08, 0.38))
+    seat((end, 0, deck), 0.0)
+
+    back, front, sparks, ash = flame_materials(fire)
+    pieces = [place(f'Flame{i}', PLANE, m, (x, y, fire[2] + 0.6), (1.5, 1.5, 1)) for i, m in enumerate((back, front))]
+    pieces.append(place('Ash', PLANE, ash, (x, y, fire[2] + 0.09), (0.8, 0.8, 1)))
+    pieces.append(place('Sparks', shape('Sparks'), sparks, fire, (1, 1, 1)))
+    for piece in pieces:
+        piece.static_mesh_component.set_collision_profile_name('NoCollision')
+        piece.static_mesh_component.set_editor_property('cast_shadow', False)
+        piece.static_mesh_component.set_editor_property('bounds_scale', 4.0)
+    light = actors.spawn_actor_from_class(unreal.SkyDreamerCampfire, unreal.Vector(x, y, fire[2] + 0.62) * 100)
+    light.set_actor_label('CampfireLight')
+
+    crackle = actors.spawn_actor_from_class(unreal.AmbientSound, unreal.Vector(x, y, fire[2] + 0.4) * 100)
+    crackle.set_actor_label('CampfireSound')
+    crackle.audio_component.set_sound(sounds['Fire'])
+    crackle.audio_component.set_editor_property('volume_multiplier', 0.55)
+    falloff = unreal.SoundAttenuationSettings()
+    falloff.set_editor_property('attenuation_shape_extents', unreal.Vector(250, 0, 0))
+    falloff.set_editor_property('falloff_distance', 3000)
+    falloff.set_editor_property('distance_algorithm', unreal.AttenuationDistanceModel.NATURAL_SOUND)
+    crackle.audio_component.set_editor_property('override_attenuation', True)
+    crackle.audio_component.set_editor_property('attenuation_overrides', falloff)
+
+
 def build_aurora():
     dome = place('Aurora', SPHERE, aurora_material(), (0, 0, 0), (40000, 40000, 40000))
     dome.static_mesh_component.set_collision_profile_name('NoCollision')
@@ -570,6 +678,7 @@ plant_forest()
 sea = place('Sea', PLANE, water, (0, 0, 0), (60000, 60000, 1))
 sea.static_mesh_component.set_collision_profile_name('NoCollision')
 build_shore(red, wood, trim, snow, window)
+build_camp(wood, sounds)
 build_sky()
 build_aurora()
 build_weather()

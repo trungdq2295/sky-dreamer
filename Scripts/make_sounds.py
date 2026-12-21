@@ -105,6 +105,8 @@ def main(folder):
     write(f'{folder}/Wind.wav', loop(wind, calmest(wind[0], 65), 60, 5))
     water = [highpass(load('water', 1)[0], 60)]
     write(f'{folder}/Water.wav', loop(water, 0.5, 40, 4))
+    fire = [highpass(load('fire', 1)[0], 60)]
+    write(f'{folder}/Fire.wav', loop(fire, 20, 60, 4))
 
 
 if __name__ == '__main__':

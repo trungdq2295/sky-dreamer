@@ -11,9 +11,16 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "SkyDreamer.h"
+#include "SkyDreamerCamp.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
 
 // Depth of the feet in cm. The gap between them stops flickering between swimming and walking.
 static constexpr float FloatDepth = 146.f;
@@ -54,6 +61,17 @@ ASkyDreamerCharacter::ASkyDreamerCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
+	for (const TCHAR* Name : { TEXT("SitterLegs"), TEXT("SitterBody"), TEXT("SitterHead"), TEXT("SitterArms"), TEXT("SitterStick") })
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(RootComponent);
+		Part->SetUsingAbsoluteLocation(true);
+		Part->SetUsingAbsoluteRotation(true);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetVisibility(false);
+		Sitter.Add(Part);
+	}
+
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character) 
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
 }
@@ -71,12 +89,180 @@ void ASkyDreamerCharacter::BeginPlay()
 	GetMesh()->bCastHiddenShadow = true;
 	GetMesh()->MarkRenderStateDirty();
 	GetCharacterMovement()->BrakingDecelerationFlying = 120.f;
+
+	for (int32 i = 0; i < FMath::Min(Sitter.Num(), SitterMeshes.Num()); ++i)
+	{
+		Sitter[i]->SetStaticMesh(SitterMeshes[i]);
+	}
+	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
+	{
+		SitHint = SNew(SOverlay)
+			.Visibility(EVisibility::HitTestInvisible)
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 90)
+			[
+				SNew(STextBlock)
+				.Text(NSLOCTEXT("SkyDreamer", "Sit", "E   Sit down"))
+				.Font(FCoreStyle::GetDefaultFontStyle("Light", 18))
+				.ShadowOffset(FVector2D(1, 1))
+				.ColorAndOpacity_Lambda([this]() { return FSlateColor(FLinearColor(0.85f, 0.92f, 1.f, SitHintOpacity)); })
+			];
+		Viewport->AddViewportWidgetContent(SitHint.ToSharedRef(), 10);
+	}
+}
+
+void ASkyDreamerCharacter::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport(); Viewport && SitHint)
+	{
+		Viewport->RemoveViewportWidgetContent(SitHint.ToSharedRef());
+	}
+	SitHint.Reset();
+	Super::EndPlay(Reason);
+}
+
+ASkyDreamerSeat* ASkyDreamerCharacter::FindSeat() const
+{
+	ASkyDreamerSeat* Best = nullptr;
+	float Nearest = 200.f;
+	for (TActorIterator<ASkyDreamerSeat> It(GetWorld()); It; ++It)
+	{
+		const float Distance = FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
+		if (Distance < Nearest && FMath::Abs(It->GetActorLocation().Z - GetActorLocation().Z) < 200.f)
+		{
+			Nearest = Distance;
+			Best = *It;
+		}
+	}
+	return Best;
+}
+
+void ASkyDreamerCharacter::SitOrStand()
+{
+	if (Seat)
+	{
+		StandUp();
+		return;
+	}
+	Seat = bSwimming ? nullptr : FindSeat();
+	if (!Seat)
+	{
+		return;
+	}
+	StoodAt = GetActorLocation();
+	GetCharacterMovement()->DisableMovement();
+	GetCharacterMovement()->StopMovementImmediately();
+	SetActorEnableCollision(false);
+	SetActorLocation(Seat->GetActorLocation() + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	GetController()->SetControlRotation(FRotator(0.f, Seat->GetActorRotation().Yaw, 0.f));
+	Fire = nullptr;
+	for (TActorIterator<ASkyDreamerCampfire> It(GetWorld()); It; ++It)
+	{
+		if (FVector::Dist2D(It->GetActorLocation(), Seat->GetActorLocation()) < 300.f)
+		{
+			Fire = *It;
+		}
+	}
+	SitTime = 0.f;
+#if !UE_BUILD_SHIPPING
+	FParse::Value(FCommandLine::Get(), TEXT("-SitTime="), SitTime);
+#endif
+	GetMesh()->bCastHiddenShadow = false;
+	GetMesh()->MarkRenderStateDirty();
+	UE_LOG(LogSkyDreamer, Display, TEXT("Sat down on %s"), *Seat->GetName());
+}
+
+void ASkyDreamerCharacter::StandUp()
+{
+	Seat = nullptr;
+	SetActorLocation(StoodAt);
+	SetActorEnableCollision(true);
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	GetMesh()->bCastHiddenShadow = true;
+	GetMesh()->MarkRenderStateDirty();
+}
+
+// Rises from 0 to 1 and back, once in every period.
+static float Moment(float Time, float Period, float Start, float Length)
+{
+	const float Into = FMath::Fmod(Time, Period) - Start;
+	return FMath::SmoothStep(0.f, Length * 0.3f, Into) * (1.f - FMath::SmoothStep(Length * 0.7f, Length, Into));
+}
+
+void ASkyDreamerCharacter::PoseSitter()
+{
+	const auto Turn = [](const FVector& Joint, const FRotator& Rotation)
+	{
+		return FTransform(-Joint) * FTransform(Rotation, Joint);
+	};
+	const float Breath = FMath::Sin(SitTime * 1.35f);
+	const float Sigh = Moment(SitTime, 29.f, 13.f, 5.f);
+	const float LookUp = Moment(SitTime, 47.f, 22.f, 11.f);
+	const float Poke = Fire ? Moment(SitTime, 17.f, 4.f, 5.f) : 0.f;
+	const float Settle = 5.f * FMath::Exp(-SitTime * 0.9f);
+
+	const FTransform Place = Seat->GetActorTransform();
+	const FTransform Body = Turn(FVector(0.f, 0.f, 50.f), FRotator(0.6f * Breath + 2.2f * Sigh + 1.2f * LookUp + Settle, 0.f, 0.f));
+	const FTransform Head = Turn(FVector(31.f, 0.f, 97.f), FRotator(
+		-27.f + 0.8f * Breath + 7.f * Sigh + 52.f * LookUp + 2.5f * FMath::PerlinNoise1D(SitTime * 0.23f),
+		9.f * FMath::PerlinNoise1D(SitTime * 0.13f + 7.f),
+		4.f * FMath::PerlinNoise1D(SitTime * 0.11f + 31.f)));
+	const FTransform Arms = Turn(FVector(38.f, 0.f, 67.f), FRotator(
+		0.3f * Breath + Poke * (1.2f + 2.4f * FMath::Sin(SitTime * 4.2f)), Poke * 2.f * FMath::Sin(SitTime * 2.3f), 0.f));
+
+	const FTransform Parts[] = { FTransform::Identity, Body, Head * Body, Arms, Arms };
+	for (int32 i = 0; i < Sitter.Num(); ++i)
+	{
+		Sitter[i]->SetWorldTransform(Parts[i] * Place);
+	}
+	if (Poke > 0.f)
+	{
+		Fire->Stir(Poke);
+	}
+}
+
+void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
+{
+	SitHintOpacity = FMath::FInterpConstantTo(SitHintOpacity, !Seat && !bSwimming && FindSeat() ? 0.8f : 0.f, DeltaSeconds, 3.f);
+	SitView = Seat ? FMath::FInterpConstantTo(SitView, 1.f, DeltaSeconds, 0.6f) : 0.f;
+	for (UStaticMeshComponent* Part : Sitter)
+	{
+		Part->SetVisibility(SitView > 0.25f && (Part != Sitter.Last() || Fire));
+	}
+
+	const FVector Eyes(0.f, 0.f, 72.f);
+	if (!Seat)
+	{
+		CameraBoom->TargetOffset = Eyes;
+		return;
+	}
+	SitTime += DeltaSeconds;
+	PoseSitter();
+
+	// The camera circles the sitter with the mouse. It sinks when the player looks up, so the sitter stays in view below the sky.
+	const FRotator View = GetControlRotation();
+	const float Up = FMath::SmoothStep(-5.f, 50.f, float(FRotator::NormalizeAxis(View.Pitch)));
+	const FVector Behind = FRotator(0.f, View.Yaw, 0.f).RotateVector(FVector(-FMath::Lerp(270.f, 200.f, Up), 45.f, 0.f));
+	const FVector Floor = Seat->GetActorLocation();
+	FVector Wanted = Floor + Behind;
+	FHitResult Ground;
+	FCollisionQueryParams Query(NAME_None, false, this);
+	const bool bGround = GetWorld()->LineTraceSingleByChannel(Ground, Wanted + FVector(0.f, 0.f, 160.f), Wanted - FVector(0.f, 0.f, 400.f), ECC_Visibility, Query);
+	const float Lowest = FMath::Max(bGround ? Ground.ImpactPoint.Z : WaterLevel, WaterLevel) + 28.f;
+	Wanted.Z = FMath::Max(Floor.Z + FMath::Lerp(150.f, 34.f, Up), Lowest);
+	const FVector Offset = Wanted - GetActorLocation();
+	SitCamera = SitView < 0.1f ? Offset : FMath::VInterpTo(SitCamera, Offset, DeltaSeconds, 9.f);
+	CameraBoom->TargetOffset = FMath::Lerp(FVector(0.f, 0.f, 20.f), SitCamera, FMath::SmoothStep(0.f, 1.f, SitView));
 }
 
 void ASkyDreamerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	UpdateSitting(DeltaSeconds);
+	if (Seat)
+	{
+		return;
+	}
 	UpdateSwimming();
 
 	const float Speed = GetVelocity().Size2D();
@@ -168,11 +354,13 @@ void ASkyDreamerCharacter::PlayStep(float Volume)
 
 void ASkyDreamerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
+	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASkyDreamerCharacter::SitOrStand);
+
 	// Set up action bindings
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
 		
 		// Jumping
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ASkyDreamerCharacter::DoJumpStart);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 
 		if (RunAction)
@@ -214,6 +402,16 @@ void ASkyDreamerCharacter::Look(const FInputActionValue& Value)
 
 void ASkyDreamerCharacter::DoMove(float Right, float Forward)
 {
+	if (Seat)
+	{
+		// The key that walked here may still be down.
+		if (SitView >= 1.f)
+		{
+			StandUp();
+		}
+		return;
+	}
+
 	if (GetController() != nullptr)
 	{
 		// find out which way is forward
@@ -250,6 +448,11 @@ void ASkyDreamerCharacter::DoLook(float Yaw, float Pitch)
 
 void ASkyDreamerCharacter::DoJumpStart()
 {
+	if (Seat)
+	{
+		StandUp();
+		return;
+	}
 	// signal the character to jump
 	Jump();
 }

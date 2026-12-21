@@ -10,3 +10,4 @@ Real field recordings from Freesound, all released under CC0 (free to use, no cr
 | water.mp3 | [Water lapping under a dock](https://freesound.org/s/574869/) by TRP |
 | wade.mp3 | [Footsteps Water 01](https://freesound.org/s/265582/) by aglinder |
 | swim.mp3 | [Water movements swimming around](https://freesound.org/s/637958/) by kyles |
+| fire.mp3 | [Campfire Close Crackling Sticks](https://freesound.org/s/588401/) by FunWithSound |
