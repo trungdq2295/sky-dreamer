@@ -11,8 +11,9 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 ## What is here
 
 - A winter night at a fjord in northern Norway, with snowy mountains, a spruce forest, a small red cabin and a wooden pier
-- The real sky over Tromsø on 19 December 2026 at 9 pm, with its stars, Milky Way and Moon
-- An aurora that moves slowly and is mirrored in the water
+- The real sky over Tromsø from 19 December 2026 at 9 pm, with its stars, Milky Way and Moon, moving as the night passes
+- An aurora that drifts, sometimes dances across the whole sky, and is mirrored in the water
+- Shooting stars, and a great reindeer that appears among its stars when you look up long enough
 - Snow that comes and goes by itself, light or heavy, or the weather you choose in the Esc menu
 - Real recordings of wind, water and footsteps
 - A lake you can swim in
@@ -32,6 +33,8 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 Download the Mac app from the [latest release](https://github.com/trungdq2295/sky-dreamer/releases/latest), unzip it and open it. It is made and tested on a MacBook Pro with an M1 Max.
 
 The app is not notarized by Apple, so macOS may block it the first time. If it does, go to System Settings, then Privacy & Security, and choose Open Anyway.
+
+What each version brought is in the [changelog](CHANGELOG.md).
 
 ## Thanks
 

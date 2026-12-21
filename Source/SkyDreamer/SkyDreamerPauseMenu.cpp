@@ -1,9 +1,11 @@
 #include "SkyDreamerPauseMenu.h"
+#include "SkyDreamerSky.h"
 #include "SkyDreamerWeather.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -12,6 +14,21 @@
 void SSkyDreamerPauseMenu::Construct(const FArguments& Args)
 {
 	OnResume = Args._OnResume;
+	const auto WeatherOption = [Weather = Args._Weather](const FText& Label, ESkyDreamerWeather Kind)
+	{
+		return FOption{ Label, [Weather, Kind]() { if (Weather.IsValid()) { Weather->Choose(Kind); } },
+			[Weather, Kind]() { return Weather.IsValid() && Weather->GetChoice() == Kind; } };
+	};
+	const auto ClockOption = [Sky = Args._Sky](const FText& Label, ESkyDreamerClock Speed)
+	{
+		return FOption{ Label, [Sky, Speed]() { if (Sky.IsValid()) { Sky->SetClock(Speed); } },
+			[Sky, Speed]() { return Sky.IsValid() && Sky->GetClock() == Speed; } };
+	};
+	const auto ReindeerOption = [Sky = Args._Sky](const FText& Label, bool bShow)
+	{
+		return FOption{ Label, [Sky, bShow]() { if (Sky.IsValid()) { Sky->AllowReindeer(bShow); } },
+			[Sky, bShow]() { return Sky.IsValid() && Sky->IsReindeerAllowed() == bShow; } };
+	};
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -32,9 +49,26 @@ void SSkyDreamerPauseMenu::Construct(const FArguments& Args)
 			[
 				MakeButton(LOCTEXT("Resume", "Continue"), Args._OnResume)
 			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(8)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(8, 24, 8, 0)
 			[
-				MakeWeatherRow(Args._Weather)
+				MakeRow(LOCTEXT("Weather", "Weather"), {
+					WeatherOption(LOCTEXT("Auto", "Auto"), ESkyDreamerWeather::Auto),
+					WeatherOption(LOCTEXT("Clear", "Clear"), ESkyDreamerWeather::Clear),
+					WeatherOption(LOCTEXT("LightSnow", "Light snow"), ESkyDreamerWeather::LightSnow),
+					WeatherOption(LOCTEXT("HeavySnow", "Heavy snow"), ESkyDreamerWeather::HeavySnow) })
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(8, 0)
+			[
+				MakeRow(LOCTEXT("Clock", "Time"), {
+					ClockOption(LOCTEXT("Real", "Real"), ESkyDreamerClock::Real),
+					ClockOption(LOCTEXT("Slow", "Slow"), ESkyDreamerClock::Slow),
+					ClockOption(LOCTEXT("Fast", "Fast"), ESkyDreamerClock::Fast) })
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(8, 0, 8, 24)
+			[
+				MakeRow(LOCTEXT("Reindeer", "Star reindeer"), {
+					ReindeerOption(LOCTEXT("On", "On"), true),
+					ReindeerOption(LOCTEXT("Off", "Off"), false) })
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(8)
 			[
@@ -63,21 +97,24 @@ TSharedRef<SWidget> SSkyDreamerPauseMenu::MakeButton(const FText& Label, FSimple
 	return Button;
 }
 
-TSharedRef<SWidget> SSkyDreamerPauseMenu::MakeWeatherRow(TWeakObjectPtr<USkyDreamerWeather> Weather)
+TSharedRef<SWidget> SSkyDreamerPauseMenu::MakeRow(const FText& Label, const TArray<FOption>& Options)
 {
-	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	for (const TPair<ESkyDreamerWeather, FText>& Option : {
-		TPair<ESkyDreamerWeather, FText>(ESkyDreamerWeather::Auto, LOCTEXT("Auto", "Auto")),
-		TPair<ESkyDreamerWeather, FText>(ESkyDreamerWeather::Clear, LOCTEXT("Clear", "Clear")),
-		TPair<ESkyDreamerWeather, FText>(ESkyDreamerWeather::LightSnow, LOCTEXT("LightSnow", "Light snow")),
-		TPair<ESkyDreamerWeather, FText>(ESkyDreamerWeather::HeavySnow, LOCTEXT("HeavySnow", "Heavy snow")) })
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(170)
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.Font(FCoreStyle::GetDefaultFontStyle("Light", 16))
+				.ColorAndOpacity(FLinearColor(0.35f, 0.42f, 0.52f))
+			]
+		];
+	for (const FOption& Option : Options)
 	{
-		const ESkyDreamerWeather Kind = Option.Key;
 		Row->AddSlot().AutoWidth()
 		[
-			MakeButton(Option.Value,
-				FSimpleDelegate::CreateLambda([Weather, Kind]() { if (Weather.IsValid()) { Weather->Choose(Kind); } }),
-				[Weather, Kind]() { return Weather.IsValid() && Weather->GetChoice() == Kind; })
+			MakeButton(Option.Label, FSimpleDelegate::CreateLambda([Choose = Option.Choose]() { Choose(); }), Option.IsChosen)
 		];
 	}
 	return Row;

@@ -97,21 +97,34 @@ def aurora_settings():
     return settings
 
 
-def weather_node(material, name, is_vector=False):
+def weather_settings():
     path = '/Game/Materials/MPC_Weather'
     settings = unreal.load_asset(path) if assets.does_asset_exist(path) else None
-    if not settings:
-        settings = tools.create_asset('MPC_Weather', '/Game/Materials', unreal.MaterialParameterCollection,
-                                      unreal.MaterialParameterCollectionFactoryNew())
-        snow = unreal.CollectionScalarParameter()
-        snow.set_editor_property('parameter_name', 'Snow')
-        drift = unreal.CollectionVectorParameter()
-        drift.set_editor_property('parameter_name', 'Drift')
-        settings.set_editor_property('scalar_parameters', [snow])
-        settings.set_editor_property('vector_parameters', [drift])
-        assets.save_loaded_asset(settings)
+    settings = settings or tools.create_asset('MPC_Weather', '/Game/Materials', unreal.MaterialParameterCollection,
+                                              unreal.MaterialParameterCollectionFactoryNew())
+
+    # Parameters that are already there keep their identity, otherwise the materials that use them break.
+    for kind, field, names in (
+            (unreal.CollectionScalarParameter, 'scalar_parameters', ('Snow', 'CloudBrightness', 'AuroraTime', 'AuroraStrength', 'AuroraBurst', 'ShootingStar', 'Reindeer')),
+            (unreal.CollectionVectorParameter, 'vector_parameters', ('Drift', 'ShootingStarHead', 'ShootingStarTail', 'ReindeerForward', 'ReindeerRight', 'ReindeerUp'))):
+        parameters = list(settings.get_editor_property(field))
+        there = [str(p.get_editor_property('parameter_name')) for p in parameters]
+        for name in names:
+            if name not in there:
+                parameter = kind()
+                parameter.set_editor_property('parameter_name', name)
+                parameters.append(parameter)
+        settings.set_editor_property(field, parameters)
+    assets.save_loaded_asset(settings)
+    return settings
+
+
+WEATHER = weather_settings()
+
+
+def weather_node(material, name, is_vector=False):
     node = materials.create_material_expression(material, unreal.MaterialExpressionCollectionParameter)
-    node.set_editor_property('collection', settings)
+    node.set_editor_property('collection', WEATHER)
     node.set_editor_property('parameter_name', name)
     if not is_vector:
         return node
@@ -126,9 +139,10 @@ def aurora_node(material, direction, steps):
     strength = materials.create_material_expression(material, unreal.MaterialExpressionCollectionParameter)
     strength.set_editor_property('collection', aurora_settings())
     strength.set_editor_property('parameter_name', 'Strength')
-    time = materials.create_material_expression(material, unreal.MaterialExpressionTime)
     return custom(material, AURORA, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                  {'D': direction, 'T': time, 'Strength': strength, 'Steps': constant(material, float(steps))})
+                  {'D': direction, 'T': weather_node(material, 'AuroraTime'), 'Strength': strength,
+                   'Mood': weather_node(material, 'AuroraStrength'), 'Burst': weather_node(material, 'AuroraBurst'),
+                   'Steps': constant(material, float(steps))})
 
 
 def view_direction(material, code, **inputs):
@@ -142,7 +156,28 @@ def aurora_material():
     m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
     m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE)
     m.set_editor_property('two_sided', True)
-    return finish(m, emissive_color=aurora_node(m, view_direction(m, 'return normalize(P - C);'), 56))
+    direction = view_direction(m, 'return normalize(P - C);')
+    drawing = materials.create_material_expression(m, unreal.MaterialExpressionTextureObject)
+    drawing.set_editor_property('texture', texture('T_Reindeer', unreal.TextureCompressionSettings.TC_GRAYSCALE, False, '/Game/Sky'))
+    drawing.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE)
+    light = custom(m, '''
+float3 way = Head - Tail;
+float along = saturate(dot(D - Tail, way) / max(dot(way, way), 1e-6));
+float off = length(D - Tail - along * way) / (0.0007 + 0.0009 * along);
+float3 light = Aurora;
+float facing = dot(D, Forward);
+if (Reindeer > 0 && facing > 0.4) {
+  float2 at = 2 / (1 + facing) * degrees(float2(dot(D, Right), dot(D, Up)));
+  float2 uv = float2(at.x + 40, 28 - at.y) / float2(72, 52);
+  if (all(uv > 0) && all(uv < 1)) light += float3(0.45, 0.76, 1) * pow(Drawing.SampleLevel(DrawingSampler, uv, 0).r, 1.4) * Reindeer * 0.05;
+}
+return light + float3(0.85, 0.95, 1) * exp(-off * off) * along * along * Star * 0.9;''',
+                   unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                   {'D': direction, 'Aurora': aurora_node(m, direction, 56), 'Drawing': drawing,
+                    'Reindeer': weather_node(m, 'Reindeer'), 'Forward': weather_node(m, 'ReindeerForward', True),
+                    'Right': weather_node(m, 'ReindeerRight', True), 'Up': weather_node(m, 'ReindeerUp', True), 'Star': weather_node(m, 'ShootingStar'),
+                    'Head': weather_node(m, 'ShootingStarHead', True), 'Tail': weather_node(m, 'ShootingStarTail', True)})
+    return finish(m, emissive_color=light)
 
 
 def water_material():
@@ -260,8 +295,8 @@ def import_file(file, folder, name=None):
     return unreal.load_asset(f'{folder}/{name}')
 
 
-def texture(name, compression, srgb):
-    result = import_file(os.path.join(PROJECT, 'Art', name + '.png'), '/Game/Trees')
+def texture(name, compression, srgb, folder='/Game/Trees'):
+    result = import_file(os.path.join(PROJECT, 'Art', name + '.png'), folder)
     result.set_editor_property('compression_settings', compression)
     result.set_editor_property('srgb', srgb)
     assets.save_loaded_asset(result, only_if_is_dirty=False)
@@ -451,6 +486,7 @@ def cloud_material():
     m.set_editor_property('two_sided', True)
     clouds = custom(m, CLOUDS, unreal.CustomMaterialOutputType.CMOT_FLOAT4,
                     {'D': view_direction(m, 'return normalize(P - C);'), 'Snow': weather_node(m, 'Snow'),
+                     'Brightness': weather_node(m, 'CloudBrightness'),
                      'T': materials.create_material_expression(m, unreal.MaterialExpressionTime)})
     return finish(m, emissive_color=custom(m, 'return Clouds.rgb;', unreal.CustomMaterialOutputType.CMOT_FLOAT3, {'Clouds': clouds}),
                   opacity=custom(m, 'return Clouds.a;', unreal.CustomMaterialOutputType.CMOT_FLOAT1, {'Clouds': clouds}))
@@ -475,7 +511,7 @@ def flake_material(name, spread, size):
                  Depth=materials.create_material_expression(m, unreal.MaterialExpressionSceneDepth))
     return finish(m, world_position_offset=custom(m, move, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs),
                   emissive_color=custom(m, light, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                                        {'P': inputs['P'], 'Lamp': constant(m, lamp)}),
+                                        {'P': inputs['P'], 'Lamp': constant(m, lamp), 'Brightness': weather_node(m, 'CloudBrightness')}),
                   opacity=custom(m, cover, unreal.CustomMaterialOutputType.CMOT_FLOAT1, pixel))
 
 
