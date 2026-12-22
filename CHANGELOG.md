@@ -2,6 +2,11 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.10.0 (2026-12-22)
+
+- Scroll the mouse wheel while sitting to bring the camera closer or further away
+- The E hint shows only near something you can use, and fades when you walk away
+
 ## v0.9.0 (2026-12-22)
 
 - A campfire in front of the cabin, with moving flames, sparks, a flickering glow on the snow and a real recording of a fire
