@@ -1,5 +1,7 @@
 #include "SkyDreamerWeather.h"
 #include "Components/AudioComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "EngineUtils.h"
@@ -20,13 +22,15 @@ void USkyDreamerWeather::OnWorldBeginPlay(UWorld& World)
 	SecondsLeft = FMath::FRandRange(5.f, 10.f) * 60.f;
 	for (TActorIterator<AActor> Actor(&World); Actor; ++Actor)
 	{
-		Actor->ForEachComponent<UActorComponent>(false, [this](UActorComponent* Component)
+		const bool bPlayer = Cast<APawn>(*Actor) != nullptr;
+		Actor->ForEachComponent<UActorComponent>(false, [this, bPlayer](UActorComponent* Component)
 		{
 			if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Component))
 			{
 				ClearLights.Add(Light, Light->Intensity);
 			}
-			else if (UAudioComponent* Sound = Cast<UAudioComponent>(Component))
+			// The player's own breath stays out of the weather.
+			else if (UAudioComponent* Sound = Cast<UAudioComponent>(Component); Sound && !bPlayer)
 			{
 				ClearSounds.Add(Sound, Sound->VolumeMultiplier);
 			}
@@ -105,12 +109,16 @@ void USkyDreamerWeather::ApplySnow()
 		const bool bAuroraGlow = !Light.Key->IsUsedAsAtmosphereSunLight();
 		Light.Key->SetIntensity(Light.Value * FMath::Lerp(1.f, 0.6f, Clouds) * (bAuroraGlow && Sky ? Sky->GetAuroraStrength() : 1.f));
 	}
+	const APawn* Player = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
+	const float Height = Player ? FMath::SmoothStep(2000.f, 45000.f, float(Player->GetActorLocation().Z)) : 0.f;
 	for (const TPair<TObjectPtr<UAudioComponent>, float>& Sound : ClearSounds)
 	{
+		// The wind blows harder up the mountain.
+		const float Gusts = Sound.Key->Sound && Sound.Key->Sound->GetName() == TEXT("Wind") ? FMath::Lerp(1.f, 2.6f, Height) : 1.f;
 		// Falling snow swallows the high tones.
 		Sound.Key->SetLowPassFilterEnabled(Clouds > 0.f);
 		Sound.Key->SetLowPassFilterFrequency(FMath::Lerp(18000.f, 1500.f, FMath::Sqrt(Clouds)));
-		Sound.Key->SetVolumeMultiplier(Sound.Value * FMath::Lerp(1.f, 0.8f, Clouds));
+		Sound.Key->SetVolumeMultiplier(Sound.Value * Gusts * FMath::Lerp(1.f, 0.8f, Clouds));
 	}
 	if (Fog)
 	{

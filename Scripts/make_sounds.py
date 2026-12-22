@@ -98,7 +98,7 @@ def main(folder):
     for file in os.listdir(folder):
         os.remove(os.path.join(folder, file))
     for recording, name, cutoff, size in (('snow', 'SnowStep', 120, 1), ('pier', 'WoodStep', 60, 1),
-                                          ('wade', 'WaterStep', 120, 1), ('swim', 'SwimStroke', 80, 3)):
+                                          ('wade', 'WaterStep', 120, 1), ('swim', 'SwimStroke', 80, 3), ('paddle', 'PaddleStroke', 90, 3)):
         for i, step in enumerate(steps(highpass(load(recording, 1)[0], cutoff), 10, size), 1):
             write(f'{folder}/{name}{i}.wav', [step])
     wind = [highpass(c, 45) for c in load('wind', 2)]
@@ -107,6 +107,8 @@ def main(folder):
     write(f'{folder}/Water.wav', loop(water, 0.5, 40, 4))
     fire = [highpass(load('fire', 1)[0], 60)]
     write(f'{folder}/Fire.wav', loop(fire, 20, 60, 4))
+    breath = [highpass(load('breath', 1)[0], 90)]
+    write(f'{folder}/Breath.wav', loop(breath, calmest(breath[0], 6), 6, 0.4))
 
 
 if __name__ == '__main__':

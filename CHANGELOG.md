@@ -2,6 +2,15 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.11.0 (2026-12-22)
+
+- A trail up the mountain behind the cabin, zig-zagging 1.3 km up to a lookout 470 m above the fjord, with a boulder to sit on
+- The east wall now rises close behind the cabin, so the trail starts a short walk away
+- The wind grows stronger as you climb, and you breathe harder after a long climb
+- A red kayak at the end of the pier: paddle out on the fjord, and step out wherever land is close
+- The E hint now names what you can do, such as getting in the kayak
+- The camera rises over a slope behind a seat instead of going into the hill
+
 ## v0.10.0 (2026-12-22)
 
 - Scroll the mouse wheel while sitting to bring the camera closer or further away
