@@ -28,6 +28,7 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 | Left Shift | Go faster |
 | Space | Jump |
 | E | Sit down by the fire or on the pier, and stand up again |
+| Mouse wheel | Zoom in and out while sitting |
 | Esc | Pause or quit |
 
 ## Play

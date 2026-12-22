@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "SkyDreamerInteractable.h"
 #include "SkyDreamerCamp.generated.h"
 
 class UPointLightComponent;
@@ -32,10 +33,12 @@ protected:
 
 /** A place to sit: on the ground under the hips, facing the way the sitter looks. */
 UCLASS()
-class ASkyDreamerSeat : public AActor
+class ASkyDreamerSeat : public ASkyDreamerInteractable
 {
 	GENERATED_BODY()
 
 public:
 	ASkyDreamerSeat();
+
+	virtual void Interact(ASkyDreamerCharacter* Player) override;
 };

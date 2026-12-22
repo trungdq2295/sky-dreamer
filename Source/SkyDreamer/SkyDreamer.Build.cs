@@ -9,7 +9,7 @@ public class SkyDreamer : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "Slate", "SlateCore", "AudioMixer", "CelestialVault", "DaySequence" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "Slate", "SlateCore", "AudioMixer", "CelestialVault", "DaySequence", "Landscape" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] {  });
 

@@ -18,7 +18,7 @@
 // into Screenshots/<name>, then quit.
 // Add -Only=<text> to visit just the stops with that text in their name.
 // The packaged app can break in ways the editor does not.
-static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; } GTourStops[] = {
+static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; int32 Scroll = 0; } GTourStops[] = {
 	{ TEXT("0_start"), FVector::ZeroVector, FRotator::ZeroRotator },
 	{ TEXT("1_cabin_north"), FVector(-38500, 400, 480), FRotator(8, 0, 0) },
 	{ TEXT("2_cabin_east"), FVector(-38500, 400, 480), FRotator(20, 90, 0) },
@@ -38,6 +38,11 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("9_log_front"), FVector(-38650, 1000, 520), FRotator(-8, 165, 0), true },
 	{ TEXT("9_log_side"), FVector(-38650, 1000, 520), FRotator(-6, 80, 0), true },
 	{ TEXT("9_log_up"), FVector(-38650, 1000, 520), FRotator(32, 10, 0), true },
+	{ TEXT("9_hint"), FVector(-38550, 850, 520), FRotator(-14, 120, 0) },
+	{ TEXT("9_hint_away"), FVector(-37600, 200, 520), FRotator(-3, 142, 0) },
+	{ TEXT("9_far"), FVector(-38650, 1000, 520), FRotator(-8, 165, 0), true, -6 },
+	{ TEXT("9_near"), FVector(-38650, 1000, 520), FRotator(-8, 165, 0), true, 5 },
+	{ TEXT("9_far_up"), FVector(-38650, 1000, 520), FRotator(30, 10, 0), true, -6 },
 	{ TEXT("9_chair"), FVector(-38600, 1300, 520), FRotator(-4, 250, 0), true },
 	{ TEXT("9_pier"), FVector(-24120, 0, 220), FRotator(14, 0, 0), true },
 };
@@ -166,6 +171,12 @@ static bool TickTour(float)
 			{
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+				for (int32 i = 0; i < FMath::Abs(GTourStops[Stop].Scroll); ++i)
+				{
+					const FKey Wheel = GTourStops[Stop].Scroll > 0 ? EKeys::MouseScrollUp : EKeys::MouseScrollDown;
+					Player->InputKey(FInputKeyEventArgs::CreateSimulated(Wheel, IE_Pressed, 1.f));
+					Player->InputKey(FInputKeyEventArgs::CreateSimulated(Wheel, IE_Released, 0.f));
+				}
 			}
 			Player->SetControlRotation(GTourStops[Stop].View);
 		}
@@ -174,7 +185,7 @@ static bool TickTour(float)
 	else
 	{
 		UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s view %s"), GTourStops[Stop].Name, *Player->GetControlRotation().ToString());
-		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), Folder, FString(GTourStops[Stop].Name) + TEXT(".png")), false, false);
+		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), Folder, FString(GTourStops[Stop].Name) + TEXT(".png")), FString(GTourStops[Stop].Name).Contains(TEXT("hint")), false);
 		bStandUp = GTourStops[Stop].bSit;
 		Next = Now + 1.5;
 	}

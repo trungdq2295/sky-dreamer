@@ -11,6 +11,7 @@
 class USpringArmComponent;
 class UCameraComponent;
 class ASkyDreamerCampfire;
+class ASkyDreamerInteractable;
 class ASkyDreamerSeat;
 class UInputAction;
 struct FInputActionValue;
@@ -99,6 +100,11 @@ protected:
 
 	virtual void BeginPlay() override;
 
+public:
+	void SitOn(ASkyDreamerSeat* Chosen);
+
+protected:
+
 	virtual void Tick(float DeltaSeconds) override;
 
 	virtual void Landed(const FHitResult& Hit) override;
@@ -107,7 +113,13 @@ protected:
 
 	void UpdateSwimming();
 
-	void SitOrStand();
+	void UseOrStand();
+
+	void Zoom(float Steps);
+
+	void ZoomIn() { Zoom(1.f); }
+
+	void ZoomOut() { Zoom(-1.f); }
 
 	void StandUp();
 
@@ -115,7 +127,7 @@ protected:
 
 	void PoseSitter();
 
-	ASkyDreamerSeat* FindSeat() const;
+	ASkyDreamerInteractable* FindNearby() const;
 
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
@@ -138,9 +150,20 @@ protected:
 	/** Turns the camera around the sitter without the jumps of the first look. */
 	FVector SitCamera = FVector::ZeroVector;
 
-	TSharedPtr<class SWidget> SitHint;
+	TSharedPtr<class SWidget> Hint;
 
-	float SitHintOpacity = 0.f;
+	float HintOpacity = 0.f;
+
+	/** The last text shown, kept while the hint fades out. */
+	FText HintText;
+
+	/** How far the camera stays from the sitter: 1 is the usual distance. */
+	float SitZoom = 1.f;
+
+	float SitZoomWanted = 1.f;
+
+	/** Things by the seat that the camera may pass through, such as the chair's back. */
+	TArray<TObjectPtr<AActor>> SitBeside;
 
 	/** How far the feet are below the surface. */
 	float WaterDepth() const;

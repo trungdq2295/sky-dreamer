@@ -1,5 +1,6 @@
 #include "SkyDreamerCamp.h"
 #include "Components/PointLightComponent.h"
+#include "SkyDreamerCharacter.h"
 
 ASkyDreamerCampfire::ASkyDreamerCampfire()
 {
@@ -25,5 +26,10 @@ void ASkyDreamerCampfire::Tick(float DeltaSeconds)
 
 ASkyDreamerSeat::ASkyDreamerSeat()
 {
-	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Prompt = NSLOCTEXT("SkyDreamer", "Sit", "Sit down");
+}
+
+void ASkyDreamerSeat::Interact(ASkyDreamerCharacter* Player)
+{
+	Player->SitOn(this);
 }

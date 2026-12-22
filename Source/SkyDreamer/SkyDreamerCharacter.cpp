@@ -14,6 +14,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
+#include "Engine/OverlapResult.h"
+#include "LandscapeProxy.h"
 #include "Kismet/GameplayStatics.h"
 #include "SkyDreamer.h"
 #include "SkyDreamerCamp.h"
@@ -96,7 +98,7 @@ void ASkyDreamerCharacter::BeginPlay()
 	}
 	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
 	{
-		SitHint = SNew(SOverlay)
+		Hint = SNew(SOverlay)
 			.Visibility(EVisibility::HitTestInvisible)
 			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 90)
 			[
@@ -104,30 +106,34 @@ void ASkyDreamerCharacter::BeginPlay()
 				.Text(NSLOCTEXT("SkyDreamer", "Sit", "E   Sit down"))
 				.Font(FCoreStyle::GetDefaultFontStyle("Light", 18))
 				.ShadowOffset(FVector2D(1, 1))
-				.ColorAndOpacity_Lambda([this]() { return FSlateColor(FLinearColor(0.85f, 0.92f, 1.f, SitHintOpacity)); })
+				.ColorAndOpacity(FLinearColor(0.85f, 0.92f, 1.f))
 			];
-		Viewport->AddViewportWidgetContent(SitHint.ToSharedRef(), 10);
+		Viewport->AddViewportWidgetContent(Hint.ToSharedRef(), 10);
 	}
 }
 
 void ASkyDreamerCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport(); Viewport && SitHint)
+	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport(); Viewport && Hint)
 	{
-		Viewport->RemoveViewportWidgetContent(SitHint.ToSharedRef());
+		Viewport->RemoveViewportWidgetContent(Hint.ToSharedRef());
 	}
-	SitHint.Reset();
+	Hint.Reset();
 	Super::EndPlay(Reason);
 }
 
-ASkyDreamerSeat* ASkyDreamerCharacter::FindSeat() const
+ASkyDreamerInteractable* ASkyDreamerCharacter::FindNearby() const
 {
-	ASkyDreamerSeat* Best = nullptr;
-	float Nearest = 200.f;
-	for (TActorIterator<ASkyDreamerSeat> It(GetWorld()); It; ++It)
+	if (Seat || bSwimming)
+	{
+		return nullptr;
+	}
+	ASkyDreamerInteractable* Best = nullptr;
+	float Nearest = TNumericLimits<float>::Max();
+	for (TActorIterator<ASkyDreamerInteractable> It(GetWorld()); It; ++It)
 	{
 		const float Distance = FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
-		if (Distance < Nearest && FMath::Abs(It->GetActorLocation().Z - GetActorLocation().Z) < 200.f)
+		if (Distance < It->Range && Distance < Nearest && FMath::Abs(It->GetActorLocation().Z - GetActorLocation().Z) < It->Range)
 		{
 			Nearest = Distance;
 			Best = *It;
@@ -136,17 +142,39 @@ ASkyDreamerSeat* ASkyDreamerCharacter::FindSeat() const
 	return Best;
 }
 
-void ASkyDreamerCharacter::SitOrStand()
+void ASkyDreamerCharacter::UseOrStand()
 {
 	if (Seat)
 	{
 		StandUp();
-		return;
 	}
-	Seat = bSwimming ? nullptr : FindSeat();
-	if (!Seat)
+	else if (ASkyDreamerInteractable* Nearby = FindNearby())
 	{
-		return;
+		Nearby->Interact(this);
+	}
+}
+
+void ASkyDreamerCharacter::Zoom(float Steps)
+{
+	if (Seat)
+	{
+		SitZoomWanted = FMath::Clamp(SitZoomWanted * FMath::Pow(0.85f, Steps), 0.45f, 2.2f);
+	}
+}
+
+void ASkyDreamerCharacter::SitOn(ASkyDreamerSeat* Chosen)
+{
+	Seat = Chosen;
+	SitZoom = SitZoomWanted = 1.f;
+	SitBeside.Reset();
+	TArray<FOverlapResult> Near;
+	GetWorld()->OverlapMultiByChannel(Near, Seat->GetActorLocation(), FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(130.f));
+	for (const FOverlapResult& Each : Near)
+	{
+		if (Each.GetActor() && !Each.GetActor()->IsA<ALandscapeProxy>())
+		{
+			SitBeside.AddUnique(Each.GetActor());
+		}
 	}
 	StoodAt = GetActorLocation();
 	GetCharacterMovement()->DisableMovement();
@@ -222,7 +250,17 @@ void ASkyDreamerCharacter::PoseSitter()
 
 void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 {
-	SitHintOpacity = FMath::FInterpConstantTo(SitHintOpacity, !Seat && !bSwimming && FindSeat() ? 0.8f : 0.f, DeltaSeconds, 3.f);
+	ASkyDreamerInteractable* Nearby = FindNearby();
+	if (Nearby)
+	{
+		HintText = Nearby->Prompt;
+	}
+	HintOpacity = FMath::FInterpConstantTo(HintOpacity, Nearby ? 0.8f : 0.f, DeltaSeconds, 3.f);
+	if (Hint)
+	{
+		// The text's own colour does not fade its shadow, so the whole hint fades instead.
+		Hint->SetRenderOpacity(HintOpacity);
+	}
 	SitView = Seat ? FMath::FInterpConstantTo(SitView, 1.f, DeltaSeconds, 0.6f) : 0.f;
 	for (UStaticMeshComponent* Part : Sitter)
 	{
@@ -241,14 +279,24 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 	// The camera circles the sitter with the mouse. It sinks when the player looks up, so the sitter stays in view below the sky.
 	const FRotator View = GetControlRotation();
 	const float Up = FMath::SmoothStep(-5.f, 50.f, float(FRotator::NormalizeAxis(View.Pitch)));
-	const FVector Behind = FRotator(0.f, View.Yaw, 0.f).RotateVector(FVector(-FMath::Lerp(270.f, 200.f, Up), 45.f, 0.f));
+	SitZoom = FMath::FInterpTo(SitZoom, SitZoomWanted, DeltaSeconds, 6.f);
+	const FVector Behind = FRotator(0.f, View.Yaw, 0.f).RotateVector(FVector(-FMath::Lerp(270.f, 200.f, Up) * SitZoom, 45.f * FMath::Min(SitZoom, 1.f), 0.f));
 	const FVector Floor = Seat->GetActorLocation();
 	FVector Wanted = Floor + Behind;
 	FHitResult Ground;
 	FCollisionQueryParams Query(NAME_None, false, this);
 	const bool bGround = GetWorld()->LineTraceSingleByChannel(Ground, Wanted + FVector(0.f, 0.f, 160.f), Wanted - FVector(0.f, 0.f, 400.f), ECC_Visibility, Query);
 	const float Lowest = FMath::Max(bGround ? Ground.ImpactPoint.Z : WaterLevel, WaterLevel) + 28.f;
-	Wanted.Z = FMath::Max(Floor.Z + FMath::Lerp(150.f, 34.f, Up), Lowest);
+	Wanted.Z = FMath::Max(Floor.Z + FMath::Lerp(150.f, 34.f, Up) * FMath::Lerp(0.6f, 1.f, FMath::Min(SitZoom, 1.f)), Lowest);
+	// Walls and trees come between the camera and the sitter only when zoomed out, so the camera stops in front of them.
+	const FVector Head = Floor + FVector(0.f, 0.f, 100.f);
+	FHitResult Wall;
+	FCollisionQueryParams Clear(NAME_None, false, this);
+	Clear.AddIgnoredActors(SitBeside);
+	if (GetWorld()->SweepSingleByChannel(Wall, Head, Wanted, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(15.f), Clear))
+	{
+		Wanted = Wall.Location;
+	}
 	const FVector Offset = Wanted - GetActorLocation();
 	SitCamera = SitView < 0.1f ? Offset : FMath::VInterpTo(SitCamera, Offset, DeltaSeconds, 9.f);
 	CameraBoom->TargetOffset = FMath::Lerp(FVector(0.f, 0.f, 20.f), SitCamera, FMath::SmoothStep(0.f, 1.f, SitView));
@@ -354,7 +402,9 @@ void ASkyDreamerCharacter::PlayStep(float Volume)
 
 void ASkyDreamerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
-	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASkyDreamerCharacter::SitOrStand);
+	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASkyDreamerCharacter::UseOrStand);
+	PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ASkyDreamerCharacter::ZoomIn);
+	PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ASkyDreamerCharacter::ZoomOut);
 
 	// Set up action bindings
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
