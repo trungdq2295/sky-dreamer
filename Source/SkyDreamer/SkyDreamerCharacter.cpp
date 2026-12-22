@@ -18,6 +18,7 @@
 #include "LandscapeProxy.h"
 #include "Kismet/GameplayStatics.h"
 #include "SkyDreamer.h"
+#include "Components/AudioComponent.h"
 #include "SkyDreamerCamp.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
@@ -63,7 +64,12 @@ ASkyDreamerCharacter::ASkyDreamerCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
-	for (const TCHAR* Name : { TEXT("SitterLegs"), TEXT("SitterBody"), TEXT("SitterHead"), TEXT("SitterArms"), TEXT("SitterStick") })
+	Panting = CreateDefaultSubobject<UAudioComponent>(TEXT("Panting"));
+	Panting->SetupAttachment(RootComponent);
+	Panting->bAutoActivate = false;
+	Panting->bAllowSpatialization = false;
+
+	for (const TCHAR* Name : { TEXT("SitterLegs"), TEXT("SitterBody"), TEXT("SitterHead"), TEXT("SitterArms"), TEXT("SitterStick"), TEXT("SitterPaddle") })
 	{
 		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
 		Part->SetupAttachment(RootComponent);
@@ -103,7 +109,10 @@ void ASkyDreamerCharacter::BeginPlay()
 			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 90)
 			[
 				SNew(STextBlock)
-				.Text(NSLOCTEXT("SkyDreamer", "Sit", "E   Sit down"))
+				.Text_Lambda([Self = TWeakObjectPtr<ASkyDreamerCharacter>(this)]()
+				{
+					return Self.IsValid() ? FText::Format(NSLOCTEXT("SkyDreamer", "Hint", "E   {0}"), Self->HintText) : FText::GetEmpty();
+				})
 				.Font(FCoreStyle::GetDefaultFontStyle("Light", 18))
 				.ShadowOffset(FVector2D(1, 1))
 				.ColorAndOpacity(FLinearColor(0.85f, 0.92f, 1.f))
@@ -144,7 +153,16 @@ ASkyDreamerInteractable* ASkyDreamerCharacter::FindNearby() const
 
 void ASkyDreamerCharacter::UseOrStand()
 {
-	if (Seat)
+	if (ASkyDreamerKayak* Kayak = Cast<ASkyDreamerKayak>(Seat))
+	{
+		FVector Landing;
+		if (Kayak->FindLanding(Landing))
+		{
+			StoodAt = Landing + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f);
+			StandUp();
+		}
+	}
+	else if (Seat)
 	{
 		StandUp();
 	}
@@ -237,7 +255,23 @@ void ASkyDreamerCharacter::PoseSitter()
 	const FTransform Arms = Turn(FVector(38.f, 0.f, 67.f), FRotator(
 		0.3f * Breath + Poke * (1.2f + 2.4f * FMath::Sin(SitTime * 4.2f)), Poke * 2.f * FMath::Sin(SitTime * 2.3f), 0.f));
 
-	const FTransform Parts[] = { FTransform::Identity, Body, Head * Body, Arms, Arms };
+	if (const ASkyDreamerKayak* Kayak = Cast<ASkyDreamerKayak>(Seat))
+	{
+		// Upright in the cockpit, with the paddle dipping one blade and then the other.
+		const float Stroke = Kayak->Stroke * UE_PI * 2.f;
+		const float Roll = 24.f * Kayak->Effort * FMath::Sin(Stroke);
+		const float Yaw = -20.f * Kayak->Effort * FMath::Cos(Stroke);
+		const FTransform Upright = Turn(FVector(0.f, 0.f, 50.f), FRotator(25.f + 0.6f * Breath + 1.5f * Sigh, 0.35f * Yaw, 0.45f * Roll)) * FTransform(FVector(0.f, 0.f, -44.f));
+		const FTransform Look = Turn(FVector(31.f, 0.f, 97.f), FRotator(-24.f + 0.8f * Breath + 40.f * LookUp * (1.f - Kayak->Effort), -0.35f * Yaw + 9.f * FMath::PerlinNoise1D(SitTime * 0.13f + 7.f), 0.f));
+		const FTransform Paddle = Turn(FVector(48.f, 0.f, 44.f), FRotator(0.f, Yaw, Roll));
+		const FTransform Kayaking[] = { FTransform::Identity, Upright, Look * Upright, Arms, Arms, Paddle };
+		for (int32 i = 0; i < Sitter.Num(); ++i)
+		{
+			Sitter[i]->SetWorldTransform(Kayaking[i] * Place);
+		}
+		return;
+	}
+	const FTransform Parts[] = { FTransform::Identity, Body, Head * Body, Arms, Arms, Arms };
 	for (int32 i = 0; i < Sitter.Num(); ++i)
 	{
 		Sitter[i]->SetWorldTransform(Parts[i] * Place);
@@ -248,6 +282,27 @@ void ASkyDreamerCharacter::PoseSitter()
 	}
 }
 
+void ASkyDreamerCharacter::UpdateBreath(float DeltaSeconds)
+{
+	const bool bClimbing = !Seat && !bSwimming && GetCharacterMovement()->IsMovingOnGround() && GetVelocity().Z > 25.f;
+	Effort = bClimbing ? FMath::Min(1.f, Effort + DeltaSeconds / 40.f * FMath::Clamp(GetVelocity().Z / 80.f, 0.5f, 2.f))
+		: FMath::Max(0.f, Effort - DeltaSeconds / 14.f);
+	const float Volume = 0.9f * FMath::SmoothStep(0.2f, 1.f, Effort);
+	if (Volume > 0.f && BreathSound)
+	{
+		if (!Panting->IsPlaying())
+		{
+			Panting->SetSound(BreathSound);
+			Panting->Play();
+		}
+		Panting->SetVolumeMultiplier(Volume);
+	}
+	else if (Panting->IsPlaying())
+	{
+		Panting->Stop();
+	}
+}
+
 void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 {
 	ASkyDreamerInteractable* Nearby = FindNearby();
@@ -255,7 +310,16 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 	{
 		HintText = Nearby->Prompt;
 	}
-	HintOpacity = FMath::FInterpConstantTo(HintOpacity, Nearby ? 0.8f : 0.f, DeltaSeconds, 3.f);
+	ASkyDreamerKayak* Kayak = Cast<ASkyDreamerKayak>(Seat);
+	LandingCheck -= DeltaSeconds;
+	if (Kayak && LandingCheck < 0.f)
+	{
+		FVector Landing;
+		bCanLand = Kayak->FindLanding(Landing);
+		LandingCheck = 0.3f;
+		HintText = NSLOCTEXT("SkyDreamer", "GetOut", "Get out");
+	}
+	HintOpacity = FMath::FInterpConstantTo(HintOpacity, Nearby || (Kayak && bCanLand && SitView >= 1.f) ? 0.8f : 0.f, DeltaSeconds, 3.f);
 	if (Hint)
 	{
 		// The text's own colour does not fade its shadow, so the whole hint fades instead.
@@ -264,16 +328,25 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 	SitView = Seat ? FMath::FInterpConstantTo(SitView, 1.f, DeltaSeconds, 0.6f) : 0.f;
 	for (UStaticMeshComponent* Part : Sitter)
 	{
-		Part->SetVisibility(SitView > 0.25f && (Part != Sitter.Last() || Fire));
+		const int32 Index = Sitter.IndexOfByKey(Part);
+		// Legs, arms on the knees, stick and paddle each show only where they belong.
+		const bool bShown = Kayak ? (Index == 1 || Index == 2 || Index == 5) : (Index != 5 && (Index != 4 || Fire));
+		Part->SetVisibility(SitView > 0.25f && bShown);
 	}
 
 	const FVector Eyes(0.f, 0.f, 72.f);
 	if (!Seat)
 	{
 		CameraBoom->TargetOffset = Eyes;
+		FollowCamera->SetRelativeRotation(FRotator::ZeroRotator);
+		SitTilt = 0.f;
 		return;
 	}
 	SitTime += DeltaSeconds;
+	if (Kayak)
+	{
+		SetActorLocation(Kayak->GetActorLocation() + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	}
 	PoseSitter();
 
 	// The camera circles the sitter with the mouse. It sinks when the player looks up, so the sitter stays in view below the sky.
@@ -293,13 +366,27 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 	FHitResult Wall;
 	FCollisionQueryParams Clear(NAME_None, false, this);
 	Clear.AddIgnoredActors(SitBeside);
-	if (GetWorld()->SweepSingleByChannel(Wall, Head, Wanted, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(15.f), Clear))
+	float Tilt = 0.f;
+	// A slope rising behind the seat lifts the camera over it, looking down at the sitter.
+	for (int32 Lift = 0; Lift < 8; ++Lift)
 	{
-		Wanted = Wall.Location;
+		const FVector Try = Wanted + FVector(0.f, 0.f, 60.f * Lift);
+		if (!GetWorld()->SweepSingleByChannel(Wall, Head, Try, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(15.f), Clear))
+		{
+			Wanted = Try;
+			Tilt = -FMath::RadiansToDegrees(FMath::Atan2(60.f * Lift, FVector::Dist2D(Try, Floor)));
+			break;
+		}
+		if (Lift == 7)
+		{
+			Wanted = Wall.Location;
+		}
 	}
 	const FVector Offset = Wanted - GetActorLocation();
 	SitCamera = SitView < 0.1f ? Offset : FMath::VInterpTo(SitCamera, Offset, DeltaSeconds, 9.f);
 	CameraBoom->TargetOffset = FMath::Lerp(FVector(0.f, 0.f, 20.f), SitCamera, FMath::SmoothStep(0.f, 1.f, SitView));
+	SitTilt = FMath::FInterpTo(SitTilt, Tilt, DeltaSeconds, 4.f);
+	FollowCamera->SetRelativeRotation(FRotator(SitTilt * FMath::SmoothStep(0.f, 1.f, SitView), 0.f, 0.f));
 }
 
 void ASkyDreamerCharacter::Tick(float DeltaSeconds)
@@ -307,6 +394,7 @@ void ASkyDreamerCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	UpdateSitting(DeltaSeconds);
+	UpdateBreath(DeltaSeconds);
 	if (Seat)
 	{
 		return;
@@ -452,6 +540,11 @@ void ASkyDreamerCharacter::Look(const FInputActionValue& Value)
 
 void ASkyDreamerCharacter::DoMove(float Right, float Forward)
 {
+	if (ASkyDreamerKayak* Kayak = Cast<ASkyDreamerKayak>(Seat))
+	{
+		Kayak->Paddle(Forward, Right);
+		return;
+	}
 	if (Seat)
 	{
 		// The key that walked here may still be down.
@@ -498,6 +591,10 @@ void ASkyDreamerCharacter::DoLook(float Yaw, float Pitch)
 
 void ASkyDreamerCharacter::DoJumpStart()
 {
+	if (Cast<ASkyDreamerKayak>(Seat))
+	{
+		return;
+	}
 	if (Seat)
 	{
 		StandUp();

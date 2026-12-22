@@ -203,7 +203,32 @@ def figure():
         'SitterBody': {'Parka': surface(coat, (-28, -38, 40), (54, 38, 118), 1.3)},
         'SitterHead': {name: (points + V(30, 0, -1), normals, faces) for name, (points, normals, faces) in head.items()},
         'SitterArms': {'Parka': surface(forearms, (26, -34, 52), (68, 34, 78), 1.2), 'Mittens': surface(hands, (50, -14, 52), (74, 14, 72), 0.8)},
+        'SitterPaddle': {'Paddle': surface(lambda p: paddling(p)[0], (40, -150, 30), (56, 150, 58), 0.8),
+                         'Parka': surface(lambda p: paddling(p)[1] + 0.7 * noise(p, 6), (16, -36, 28), (54, 36, 54), 1.2),
+                         'Mittens': surface(lambda p: np.min([ellipsoid(p, (48, s * 26, 44), (5, 5.5, 5)) for s in (-1, 1)], 0), (40, -34, 36), (56, 34, 52), 0.7)},
         'SitterStick': {'Wood': surface(stick, (40, -6, 20), (180, 14, 74), 0.7), 'Ember': surface(ember, (166, -8, 19), (180, 5, 34), 0.5)}}
+
+
+# In the kayak the sitter leans back 25 degrees at the hips and sinks 44 cm, so the elbows come to the front of the chest.
+def paddling(p):
+    q = p - V(48, 0, 44)
+    shaft = capsule(q, (0, -112, 0), (0, 112, 0), 1.7, 1.7)[0]
+    blades = np.min([ellipsoid(q, (0, s * 120, 0), (1.0, 24, 9)) for s in (-1, 1)], 0)
+    return np.minimum(shaft, blades), np.min([capsule(p, (26.8, s * 22, 38.4), (46.5, s * 26, 44.5), 7.0, 5.4)[0] for s in (-1, 1)], 0)
+
+
+def kayak():
+    def hull(p):
+        x, y, z = p[..., 0], p[..., 1], p[..., 2]
+        reach = np.clip(1 - (x / 235) ** 2, 1e-4, 1)
+        width, depth = 31 * reach ** 0.65, np.where(z < 0, 14 * reach ** 0.45, 15 * reach ** 0.8 + 2)
+        body = (np.hypot(y / width, z / depth) - 1) * np.minimum(width, depth)
+        cockpit = ellipsoid(p, (-6, 0, 16), (44, 24, 14))
+        return np.maximum(body, -cockpit)
+    def rim(p):
+        q = p - V(-6, 0, 13)
+        return np.hypot(np.hypot(q[..., 0] / 44, q[..., 1] / 24) * 30 - 30, q[..., 2] - 1.5) - 2.2
+    return {'Kayak': surface(hull, (-240, -34, -16), (240, 34, 20), 1.8), 'Rim': surface(rim, (-56, -30, 6), (44, 30, 20), 0.6)}
 
 
 def campfire():
@@ -218,6 +243,25 @@ def campfire():
     logs = lambda p: np.min([capsule(p, (r * np.cos(a), r * np.sin(a), 5), (-7 * np.cos(a), -7 * np.sin(a), 30 + 5 * (i % 3)), 5.6, 4.2)[0]
                              for i, (a, r) in enumerate(ends)], 0) + 1.6 * noise(p, 4) + 1.0 * noise(p, 2, 1)
     return {'Stone': surface(stones, (-82, -82, -3), (82, 82, 24), 2.2), 'Charred': surface(logs, (-50, -50, -3), (50, 50, 48), 1.6)}
+
+
+def boulder():
+    def shape(p):
+        rock = ellipsoid(p, (0, 0, 18), (52, 40, 36)) + 6 * noise(p, 19) + 2.5 * noise(p, 7, 2)
+        # Flat on top, where it is sat on.
+        return np.maximum(rock, p[..., 2] - 46)
+    return {'Stone': surface(shape, (-62, -50, -24), (62, 50, 52), 2.0)}
+
+
+def cairn():
+    rng = np.random.default_rng(8)
+    stones, z = [], 0.0
+    for size in (34, 30, 27, 23, 20, 16, 13, 10):
+        r = V(size * rng.uniform(1.0, 1.25), size * rng.uniform(0.85, 1.1), size * 0.55)
+        stones.append(((rng.uniform(-3, 3), rng.uniform(-3, 3), z + r[2] * 0.8), r))
+        z += r[2] * 1.45
+    shape = lambda p: np.min([ellipsoid(p, c, r) for c, r in stones], 0) + 3 * noise(p, 9) + 1.2 * noise(p, 4, 3)
+    return {'Stone': surface(shape, (-48, -42, -4), (48, 42, z + 14), 1.8)}
 
 
 def log():
@@ -242,7 +286,7 @@ def chair():
 
 
 if __name__ == '__main__':
-    for name, parts in dict(**figure(), Campfire=campfire(), Log=log(), Chair=chair()).items():
+    for name, parts in dict(**figure(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), Boulder=boulder(), Cairn=cairn()).items():
         save(f'{sys.argv[1]}/{name}.obj', parts)
     # Sparks are 1 cm squares, 2 cm apart, that sparks.hlsl moves and sizes.
     with open(f'{sys.argv[1]}/Sparks.obj', 'w') as f:

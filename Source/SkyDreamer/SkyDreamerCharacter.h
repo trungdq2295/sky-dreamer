@@ -10,6 +10,7 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class UAudioComponent;
 class ASkyDreamerCampfire;
 class ASkyDreamerInteractable;
 class ASkyDreamerSeat;
@@ -36,7 +37,8 @@ class ASkyDreamerCharacter : public ACharacter
 	UCameraComponent* FollowCamera;
 
 	/** The player's own body, only seen while sitting */
-	UPROPERTY(VisibleAnywhere, Category="Components")
+	// Transient: a saved copy of the list would hide parts added since.
+	UPROPERTY(VisibleAnywhere, Transient, Category="Components")
 	TArray<TObjectPtr<UStaticMeshComponent>> Sitter;
 	
 protected:
@@ -62,6 +64,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Movement", meta=(ForceUnits="cm"))
 	float WaterLevel = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Sound")
+	TObjectPtr<USoundBase> BreathSound;
 
 	UPROPERTY(EditAnywhere, Category="Sound")
 	TArray<TObjectPtr<USoundBase>> SnowSteps;
@@ -125,6 +130,14 @@ protected:
 
 	void UpdateSitting(float DeltaSeconds);
 
+	void UpdateBreath(float DeltaSeconds);
+
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> Panting;
+
+	/** Builds up while climbing and fades when resting, 0 to 1. */
+	float Effort = 0.f;
+
 	void PoseSitter();
 
 	ASkyDreamerInteractable* FindNearby() const;
@@ -154,6 +167,11 @@ protected:
 
 	float HintOpacity = 0.f;
 
+	/** Whether the kayak is close enough to land to step out. */
+	bool bCanLand = false;
+
+	float LandingCheck = 0.f;
+
 	/** The last text shown, kept while the hint fades out. */
 	FText HintText;
 
@@ -161,6 +179,9 @@ protected:
 	float SitZoom = 1.f;
 
 	float SitZoomWanted = 1.f;
+
+	/** Tips the camera down when it has to rise over a slope behind the seat. */
+	float SitTilt = 0.f;
 
 	/** Things by the seat that the camera may pass through, such as the chair's back. */
 	TArray<TObjectPtr<AActor>> SitBeside;

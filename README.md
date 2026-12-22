@@ -23,11 +23,11 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 
 | Key | Action |
 |---|---|
-| W A S D | Walk and swim |
+| W A S D | Walk and swim, or paddle and turn in the kayak |
 | Mouse | Look around |
 | Left Shift | Go faster |
 | Space | Jump |
-| E | Sit down by the fire or on the pier, and stand up again |
+| E | Sit down by the fire, on the pier or at the lookout, get in and out of the kayak, and stand up again |
 | Mouse wheel | Zoom in and out while sitting |
 | Esc | Pause or quit |
 

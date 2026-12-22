@@ -18,7 +18,7 @@
 // into Screenshots/<name>, then quit.
 // Add -Only=<text> to visit just the stops with that text in their name.
 // The packaged app can break in ways the editor does not.
-static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; int32 Scroll = 0; } GTourStops[] = {
+static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; int32 Scroll = 0; bool bPaddle = false; } GTourStops[] = {
 	{ TEXT("0_start"), FVector::ZeroVector, FRotator::ZeroRotator },
 	{ TEXT("1_cabin_north"), FVector(-38500, 400, 480), FRotator(8, 0, 0) },
 	{ TEXT("2_cabin_east"), FVector(-38500, 400, 480), FRotator(20, 90, 0) },
@@ -43,6 +43,16 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("9_far"), FVector(-38650, 1000, 520), FRotator(-8, 165, 0), true, -6 },
 	{ TEXT("9_near"), FVector(-38650, 1000, 520), FRotator(-8, 165, 0), true, 5 },
 	{ TEXT("9_far_up"), FVector(-38650, 1000, 520), FRotator(30, 10, 0), true, -6 },
+	{ TEXT("11_hint_kayak_a"), FVector(-24150, 120, 220), FRotator(-30, 160, 0) },
+	{ TEXT("11_hint_kayak_b"), FVector(-24250, 100, 220), FRotator(-30, 120, 0) },
+	{ TEXT("11_kayak"), FVector(-24300, 150, 230), FRotator(-6, 20, 0), true },
+	{ TEXT("11_kayak_out"), FVector(-24300, 150, 230), FRotator(-10, 160, 0), true, -2, true },
+	{ TEXT("10_trail_start"), FVector(-42000, 3000, 600), FRotator(8, 80, 0) },
+	{ TEXT("10_trail_third"), FVector(-72219, 42769, 19933), FRotator(-12, -60, 0) },
+	{ TEXT("10_trail_high"), FVector(-43567, 59208, 34994), FRotator(-16, -84, 0) },
+	{ TEXT("10_lookout"), FVector(-75203, 63555, 47308), FRotator(-6, -34, 0) },
+	{ TEXT("10_lookout_sit"), FVector(-75203, 63555, 47308), FRotator(-4, -34, 0), true },
+	{ TEXT("10_lookout_sky"), FVector(-75203, 63555, 47308), FRotator(28, -20, 0), true },
 	{ TEXT("9_chair"), FVector(-38600, 1300, 520), FRotator(-4, 250, 0), true },
 	{ TEXT("9_pier"), FVector(-24120, 0, 220), FRotator(14, 0, 0), true },
 };
@@ -171,6 +181,10 @@ static bool TickTour(float)
 			{
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+				if (GTourStops[Stop].bPaddle)
+				{
+					Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.f));
+				}
 				for (int32 i = 0; i < FMath::Abs(GTourStops[Stop].Scroll); ++i)
 				{
 					const FKey Wheel = GTourStops[Stop].Scroll > 0 ? EKeys::MouseScrollUp : EKeys::MouseScrollDown;
@@ -187,6 +201,10 @@ static bool TickTour(float)
 		UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s view %s"), GTourStops[Stop].Name, *Player->GetControlRotation().ToString());
 		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), Folder, FString(GTourStops[Stop].Name) + TEXT(".png")), FString(GTourStops[Stop].Name).Contains(TEXT("hint")), false);
 		bStandUp = GTourStops[Stop].bSit;
+		if (GTourStops[Stop].bPaddle)
+		{
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.f));
+		}
 		Next = Now + 1.5;
 	}
 	++Step;

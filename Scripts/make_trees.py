@@ -106,7 +106,9 @@ def forest():
         slope = math.hypot(terrain.height(x + 3, y) - terrain.height(x - 3, y), terrain.height(x, y + 3) - terrain.height(x, y - 3)) / 6
         if slope > 0.85:
             continue
-        # Keep the cabin, the path to the pier and the view over the fjord open.
+        # Keep the trail up the mountain, the cabin, the path to the pier and the view over the fjord open.
+        if terrain.trail(x, y)[0] < 7:
+            continue
         if math.hypot(x + 395, y - 12) < 16 or (x > -425 and abs(y) < 42 + 0.35 * (x + 425)):
             continue
         # A gap towards the Moon, so it can light the cabin.

@@ -1,5 +1,6 @@
 """Builds /Game/Maps/Fjord from scratch. Run through Scripts/build_fjord.sh."""
 import json
+import math
 import os
 import sys
 
@@ -250,7 +251,7 @@ def import_sounds():
         tools.import_asset_tasks([task])
         name = file.removesuffix('.wav')
         sounds[name] = unreal.load_asset(f'/Game/Sounds/{name}')
-        sounds[name].set_editor_property('looping', name in ('Wind', 'Water', 'Fire'))
+        sounds[name].set_editor_property('looping', name in ('Wind', 'Water', 'Fire', 'Breath'))
         assets.save_loaded_asset(sounds[name], only_if_is_dirty=False)
     return sounds
 
@@ -261,6 +262,7 @@ def add_footsteps(sounds):
     for setting, prefix in (('snow_steps', 'SnowStep'), ('wood_steps', 'WoodStep'),
                             ('water_steps', 'WaterStep'), ('swim_strokes', 'SwimStroke')):
         character.set_editor_property(setting, [s for name, s in sounds.items() if name.startswith(prefix)])
+    character.set_editor_property('breath_sound', sounds['Breath'])
     assets.save_asset(path, only_if_is_dirty=False)
 
 
@@ -577,7 +579,8 @@ def build_camp(wood, sounds):
         ('Parka', (0.42, 0.17, 0.025), 0.75), ('Fur', (0.42, 0.34, 0.25), 0.95), ('Scarf', (0.28, 0.025, 0.02), 0.95),
         ('Trousers', (0.03, 0.035, 0.05), 0.9), ('Boots', (0.075, 0.04, 0.02), 0.7), ('Mittens', (0.28, 0.025, 0.02), 0.95),
         ('Skin', (0.50, 0.27, 0.18), 0.6), ('Eyes', (0.02, 0.012, 0.01), 0.8),
-        ('Hat', (0.05, 0.09, 0.16), 0.95), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95))}
+        ('Hat', (0.05, 0.09, 0.16), 0.95), ('Kayak', (0.30, 0.025, 0.015), 0.35), ('Rim', (0.02, 0.02, 0.022), 0.6),
+        ('Paddle', (0.32, 0.2, 0.08), 0.5), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95))}
     cloth['Wood'] = wood
     cloth['Ember'] = plain('M_Ember', (0.05, 0.02, 0.01), glow=(1.2, 0.22, 0.03))
 
@@ -603,7 +606,7 @@ def build_camp(wood, sounds):
         actor = actors.spawn_actor_from_class(unreal.SkyDreamerSeat, unreal.Vector(*spot) * 100, unreal.Rotator(0, 0, yaw))
         actor.set_actor_label('Seat')
 
-    figure = [shape('Sitter' + part) for part in ('Legs', 'Body', 'Head', 'Arms', 'Stick')]
+    figure = [shape('Sitter' + part) for part in ('Legs', 'Body', 'Head', 'Arms', 'Stick', 'Paddle')]
     path = '/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter'
     unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C')).set_editor_property('sitter_meshes', figure)
     assets.save_asset(path, only_if_is_dirty=False)
@@ -615,7 +618,23 @@ def build_camp(wood, sounds):
         put(name, mesh, (sx, sy, terrain.height(sx, sy)), yaw)
         seat((sx, sy, terrain.height(sx, sy)), yaw)
 
+    # The lookout at the top of the trail up the mountain, facing down the fjord.
+    lx, ly, lz = terrain.LOOKOUT
+    view = math.degrees(math.atan2(-ly, 300 - lx))
+    ahead = lambda d, side=0.0: (lx + d * math.cos(math.radians(view)) - side * math.sin(math.radians(view)),
+                                 ly + d * math.sin(math.radians(view)) + side * math.cos(math.radians(view)))
+    rest = ahead(terrain.LOOKOUT_RADIUS - 1.2)
+    put('Boulder', shape('Boulder'), (*rest, terrain.height(*rest) - 0.02), view)
+    seat((*rest, terrain.height(*rest) - 0.02), view)
+    pile = ahead(-2.0, -3.5)
+    put('Cairn', shape('Cairn'), (*pile, terrain.height(*pile) - 0.1), 30.0).static_mesh_component.set_collision_profile_name('BlockAll')
+
     end, deck = -240.0, 1.14
+    # The kayak waits beside the end of the pier, facing out over the fjord.
+    kayak = actors.spawn_actor_from_class(unreal.SkyDreamerKayak, unreal.Vector(end - 3.5, 2.7, 0.02) * 100, unreal.Rotator(0, 0, 4))
+    kayak.set_actor_label('Kayak')
+    kayak.get_components_by_class(unreal.StaticMeshComponent)[0].set_static_mesh(shape('Kayak'))
+    kayak.set_editor_property('strokes', [s for name, s in sounds.items() if name.startswith('PaddleStroke')])
     place('Bench', CUBE, wood, (end, 0, deck + 0.41), (0.42, 1.7, 0.06))
     for side in (-0.7, 0.7):
         place('BenchLeg', CUBE, wood, (end, side, deck + 0.19), (0.34, 0.08, 0.38))
