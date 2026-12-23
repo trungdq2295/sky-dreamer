@@ -22,6 +22,11 @@ public:
 
 	ESkyDreamerClock GetClock() const { return Clock; }
 
+	/** With night only, dawn never comes: the screen fades to dark and the clock goes back to the start of the night. */
+	void SetNightOnly(bool bOnly) { bNightOnly = bOnly; }
+
+	bool IsNightOnly() const { return bNightOnly; }
+
 	void AllowReindeer(bool bAllow) { bReindeer = bAllow; }
 
 	bool IsReindeerAllowed() const { return bReindeer; }
@@ -51,6 +56,8 @@ private:
 
 	void TickReindeer(float DeltaSeconds);
 
+	void TickNightOnly();
+
 	UPROPERTY()
 	TObjectPtr<ACelestialVaultDaySequenceActor> Sky;
 
@@ -67,6 +74,9 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> Stars;
 
 	ESkyDreamerClock Clock = ESkyDreamerClock::Slow;
+	bool bNightOnly = false;
+	/** When the faded screen goes back to the start of the night, or below 0 while no fade is under way. */
+	float NightJumpAt = -1.f;
 	bool bReindeer = true;
 	bool bReindeerOut = false;
 	float Reindeer = 0.f;

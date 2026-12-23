@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "SkyDreamer.h"
@@ -32,7 +33,7 @@ void USkyDreamerSky::OnWorldBeginPlay(UWorld& World)
 	MakeBrightStarsStandOut();
 	SetClock(Clock);
 #if !UE_BUILD_SHIPPING
-	// Launch with -Hour=<0 to 24>, -ClockRate=<times real speed>, -Reindeer or -Burst to see that part of the sky at once.
+	// Launch with -Hour=<0 to 24>, -ClockRate=<times real speed>, -NightOnly, -Reindeer or -Burst to see that part of the sky at once.
 	float Value;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-Hour="), Value))
 	{
@@ -48,6 +49,7 @@ void USkyDreamerSky::OnWorldBeginPlay(UWorld& World)
 		Reindeer = 1.f;
 		ReindeerSeconds = -1000.f;
 	}
+	bNightOnly |= FParse::Param(FCommandLine::Get(), TEXT("NightOnly"));
 	if (FParse::Param(FCommandLine::Get(), TEXT("Burst")))
 	{
 		NextBurst = 0.f;
@@ -108,6 +110,46 @@ void USkyDreamerSky::Tick(float DeltaSeconds)
 		TickShootingStar(DeltaSeconds);
 		TickReindeer(DeltaSeconds);
 	}
+	TickNightOnly();
+}
+
+void USkyDreamerSky::TickNightOnly()
+{
+	// Night is over once the sun climbs to where the clouds begin to brighten.
+	constexpr float Dawn = -11.f;
+	constexpr float FadeSeconds = 1.2f;
+	APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (!Sky || !Sun || !Player || !Player->PlayerCameraManager)
+	{
+		return;
+	}
+	if (NightJumpAt < 0.f)
+	{
+		if (bNightOnly && DegreesUp(Sun) > Dawn)
+		{
+			Player->PlayerCameraManager->StartCameraFade(0.f, 1.f, FadeSeconds, FLinearColor::Black, false, true);
+			NightJumpAt = Seconds + FadeSeconds + 0.3f;
+		}
+		return;
+	}
+	if (Seconds < NightJumpAt)
+	{
+		return;
+	}
+	NightJumpAt = -1.f;
+	// Back to when the setting sun sinks a degree below dawn's height, the same climb from noon on the other side.
+	const double Latitude = FMath::DegreesToRadians(Sky->Latitude);
+	const double Declination = FMath::DegreesToRadians(Sky->ComputeCurrentSunInfo().DECGeocentric);
+	const double Below = FMath::DegreesToRadians(Dawn - 1.0);
+	const double Cosine = (FMath::Sin(Below) - FMath::Sin(Latitude) * FMath::Sin(Declination)) / (FMath::Cos(Latitude) * FMath::Cos(Declination));
+	if (FMath::Abs(Cosine) < 1.0)
+	{
+		const double Noon = 12.0 + Sky->GMT_TimeZone + (Sky->IsDaylightSavingsNow() ? 1.0 : 0.0) - Sky->Longitude / 15.0;
+		const double Dusk = FMath::Fmod(Noon + FMath::RadiansToDegrees(FMath::Acos(Cosine)) / 15.0 + 48.0, 24.0);
+		Sky->SetTimeOfDay(Dusk);
+		UE_LOG(LogSkyDreamer, Display, TEXT("Night only: dawn skipped, back to %.2f h"), Dusk);
+	}
+	Player->PlayerCameraManager->StartCameraFade(1.f, 0.f, FadeSeconds * 1.5f, FLinearColor::Black, false, false);
 }
 
 void USkyDreamerSky::TickAurora(float DeltaSeconds)
