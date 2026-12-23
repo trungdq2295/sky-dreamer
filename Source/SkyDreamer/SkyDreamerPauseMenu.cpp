@@ -24,6 +24,11 @@ void SSkyDreamerPauseMenu::Construct(const FArguments& Args)
 		return FOption{ Label, [Sky, Speed]() { if (Sky.IsValid()) { Sky->SetClock(Speed); } },
 			[Sky, Speed]() { return Sky.IsValid() && Sky->GetClock() == Speed; } };
 	};
+	const auto NightOption = [Sky = Args._Sky](const FText& Label, bool bOnly)
+	{
+		return FOption{ Label, [Sky, bOnly]() { if (Sky.IsValid()) { Sky->SetNightOnly(bOnly); } },
+			[Sky, bOnly]() { return Sky.IsValid() && Sky->IsNightOnly() == bOnly; } };
+	};
 	const auto ReindeerOption = [Sky = Args._Sky](const FText& Label, bool bShow)
 	{
 		return FOption{ Label, [Sky, bShow]() { if (Sky.IsValid()) { Sky->AllowReindeer(bShow); } },
@@ -63,6 +68,12 @@ void SSkyDreamerPauseMenu::Construct(const FArguments& Args)
 					ClockOption(LOCTEXT("Real", "Real"), ESkyDreamerClock::Real),
 					ClockOption(LOCTEXT("Slow", "Slow"), ESkyDreamerClock::Slow),
 					ClockOption(LOCTEXT("Fast", "Fast"), ESkyDreamerClock::Fast) })
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(8, 0)
+			[
+				MakeRow(LOCTEXT("Sky", "Sky"), {
+					NightOption(LOCTEXT("DayAndNight", "Day and night"), false),
+					NightOption(LOCTEXT("NightOnly", "Night only"), true) })
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(8, 0, 8, 24)
 			[

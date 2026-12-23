@@ -2,6 +2,11 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.13.0 (2026-12-23)
+
+- A new Sky option in the pause menu: Day and night, or Night only
+- With Night only, the screen fades softly at dawn and the sky goes back to the start of the night, at any clock speed
+
 ## v0.12.0 (2026-12-23)
 
 - The cabin is now a red Lapland cabin you can go inside: press E to open and close the creaking door
