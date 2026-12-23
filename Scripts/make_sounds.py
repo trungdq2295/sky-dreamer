@@ -107,6 +107,12 @@ def main(folder):
     write(f'{folder}/Water.wav', loop(water, 0.5, 40, 4))
     fire = [highpass(load('fire', 1)[0], 60)]
     write(f'{folder}/Fire.wav', loop(fire, 20, 60, 4))
+    door = highpass(load('door', 1)[0], 80)
+    for name, start, end in (('DoorOpen', 0.15, 2.6), ('DoorClose', 4.4, 6.4)):
+        cut = door[int(start * RATE):int(end * RATE)]
+        n, rise, fall = len(cut), int(0.05 * RATE), int(0.4 * RATE)
+        cut = [s * min(1, i / rise) * min(1, (n - i) / fall) for i, s in enumerate(cut)]
+        write(f'{folder}/{name}.wav', [[0.08 * s / loudness(cut) for s in cut]])
     breath = [highpass(load('breath', 1)[0], 90)]
     write(f'{folder}/Breath.wav', loop(breath, calmest(breath[0], 6), 6, 0.4))
 

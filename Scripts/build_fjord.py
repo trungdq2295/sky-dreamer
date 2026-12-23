@@ -19,10 +19,15 @@ actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 CUBE = unreal.load_asset('/Engine/BasicShapes/Cube')
 PLANE = unreal.load_asset('/Engine/BasicShapes/Plane')
 SPHERE = unreal.load_asset('/Engine/BasicShapes/Sphere')
+CYLINDER = unreal.load_asset('/Engine/BasicShapes/Cylinder')
 AURORA = open(os.path.join(PROJECT, 'Scripts/aurora.hlsl')).read()
 SNOW = open(os.path.join(PROJECT, 'Scripts/snow.hlsl')).read()
 CLOUDS = open(os.path.join(PROJECT, 'Scripts/clouds.hlsl')).read()
 FLAMES = open(os.path.join(PROJECT, 'Scripts/flames.hlsl')).read()
+CABIN = (-395.0, 12.0)
+CABIN_FLOOR = terrain.height(*CABIN) + 0.25
+# The room inside the cabin, as centre and half size in metres, where no snow falls.
+CABIN_ROOM = ((*CABIN, CABIN_FLOOR + 1.35), (2.78, 2.28, 1.35))
 FLAKES = open(os.path.join(PROJECT, 'Scripts/flakes.hlsl')).read()
 
 
@@ -421,18 +426,9 @@ def build_land(snow):
         part.set_cast_shadow(False)
 
 
-def build_shore(red, wood, trim, snow, window):
-    ground = terrain.height(-395, 12)
-    x, y = -395, 12
-    place('CabinWalls', CUBE, red, (x, y, ground + 1.5), (6, 5, 3.2))
-    for side in (-1, 1):
-        place('CabinRoof', CUBE, snow, (x, y + side * 1.55, ground + 4.0), (6.8, 3.7, 0.25), roll=side * 35)
-    place('CabinGable', CUBE, red, (x, y, ground + 3.5), (5.9, 2.4, 1.2))
-    place('CabinChimney', CUBE, trim, (x - 1.5, y + 0.8, ground + 5.2), (0.6, 0.6, 1.4))
-    for offset in (-1.4, 1.4):
-        place('CabinWindow', CUBE, window, (x + 3.0, y + offset, ground + 1.8), (0.06, 0.9, 1.0))
-        place('CabinFrame', CUBE, trim, (x + 2.98, y + offset, ground + 1.8), (0.06, 1.1, 1.2))
-    place('CabinDoor', CUBE, trim, (x, y - 2.5, ground + 1.1), (1.0, 0.08, 2.1))
+def build_shore(wood):
+    ground = terrain.height(*CABIN)
+    x, y = CABIN
     lamp = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(x + 4.0, y, ground + 1.9) * 100)
     lamp.set_actor_label('CabinGlow')
     light = lamp.point_light_component
@@ -515,7 +511,8 @@ def flake_material(name, spread, size):
                   Spread=constant(m, spread), Size=constant(m, size))
     move, light, cover = (part.split('\n', 1)[1] for part in FLAKES.split('// ---')[1:])
     pixel = dict(P=inputs['P'], C=inputs['C'], UV=inputs['UV'], Spread=inputs['Spread'], Size=inputs['Size'],
-                 Depth=materials.create_material_expression(m, unreal.MaterialExpressionSceneDepth))
+                 Depth=materials.create_material_expression(m, unreal.MaterialExpressionSceneDepth),
+                 Room=constant(m, tuple(v * 100 for v in CABIN_ROOM[0])), RoomHalf=constant(m, tuple(v * 100 for v in CABIN_ROOM[1])))
     return finish(m, world_position_offset=custom(m, move, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs),
                   emissive_color=custom(m, light, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                                         {'P': inputs['P'], 'Lamp': constant(m, lamp), 'Brightness': weather_node(m, 'CloudBrightness')}),
@@ -572,6 +569,223 @@ def flame_materials(fire):
     return result
 
 
+def planks(name, color, axis, spacing):
+    """Boards side by side across the axis, with dark seams between them and a little grain."""
+    m = new_material(name)
+    code = ('float v = frac(dot(P, Axis) / Spacing); float row = floor(dot(P, Axis) / Spacing);'
+            'float seam = smoothstep(0.0, 0.05, v) * smoothstep(1.0, 0.95, v);'
+            'float grain = 0.9 + 0.1 * sin(dot(P, float3(0.031, 0.027, 0.0)) * (1 + frac(row * 0.37)) + row * 7.1);'
+            'return Color * lerp(0.35, 1.0, seam) * grain * (0.9 + 0.2 * frac(row * 0.618));')
+    color_node = custom(m, code, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                        dict(P=materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition),
+                             Axis=constant(m, axis), Spacing=constant(m, spacing * 100), Color=constant(m, color)))
+    return finish(m, base_color=color_node, roughness=constant(m, 0.8))
+
+
+def build_cabin(shape, put, seat, sounds):
+    """The red cabin by the shore, with a door to open and a warm room inside."""
+    x, y = CABIN
+    ground, floor = terrain.height(*CABIN), CABIN_FLOOR
+    top = floor + 2.75
+    red = planks('M_CabinRed', (0.22, 0.018, 0.012), (0, 0, 1), 0.18)
+    pine = planks('M_Pine', (0.30, 0.16, 0.07), (0, 0, 1), 0.16)
+    boards = planks('M_FloorPine', (0.20, 0.11, 0.05), (0, 1, 0), 0.14)
+    iron = unreal.load_asset('/Game/Materials/M_Iron')
+    black = plain('M_Black', (0.01, 0.01, 0.011), 0.45)
+    wool = plain('M_Wool', (0.16, 0.025, 0.02), 0.95)
+    linen = plain('M_Linen', (0.45, 0.42, 0.37), 0.9)
+    stone = plain('M_Hearth', (0.12, 0.115, 0.11), 0.9)
+    glass = new_material('M_Glass')
+    glass.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+    glass = finish(glass, base_color=constant(glass, (0.02, 0.02, 0.02)), opacity=constant(glass, 0.25),
+                   emissive_color=constant(glass, (0.30, 0.12, 0.035)), roughness=constant(glass, 0.1))
+    walls = []
+
+    def box(label, material, low, high, wall=False):
+        centre = [(a + b) / 2 for a, b in zip(low, high)]
+        actor = place(label, CUBE, material, centre, [b - a for a, b in zip(low, high)])
+        if wall:
+            actor.set_editor_property('tags', [unreal.Name('Wall')])
+            walls.append(actor)
+        return actor
+
+    def wall(label, across, at, inward, span, holes):
+        """A wall standing at `at` on axis `across`, red outside and pine inside, with rectangular holes in it."""
+        cuts = sorted({ground - 0.4, top} | {z for h in holes for z in h[2:]})
+        for low_z, high_z in zip(cuts, cuts[1:]):
+            middle = (low_z + high_z) / 2
+            gaps = sorted((a, b) for a, b, c, d in holes if c <= middle <= d)
+            edges = [span[0]] + [v for g in gaps for v in g] + [span[1]]
+            for start, end in zip(edges[::2], edges[1::2]):
+                if end - start < 0.01:
+                    continue
+                for material, near, far in ((red, 0.0, 0.1), (pine, 0.1, 0.15)):
+                    depth = sorted((at + inward * near, at + inward * far))
+                    low = [depth[0], start, low_z] if across == 'x' else [start, depth[0], low_z]
+                    high = [depth[1], end, high_z] if across == 'x' else [end, depth[1], high_z]
+                    box(label, material, low, high, wall=True)
+
+    def frame(across, at, inward, a, b, low_z, high_z, cross=True):
+        out = at - inward * 0.04
+        bars = [(a - 0.07, a, low_z - 0.07, high_z + 0.07), (b, b + 0.07, low_z - 0.07, high_z + 0.07),
+                (a, b, low_z - 0.07, low_z), (a, b, high_z, high_z + 0.07)]
+        if cross:
+            bars += [((a + b) / 2 - 0.02, (a + b) / 2 + 0.02, low_z, high_z), (a, b, (low_z + high_z) / 2 - 0.02, (low_z + high_z) / 2 + 0.02)]
+        for s0, s1, z0, z1 in bars:
+            depth = sorted((out, out + inward * 0.09))
+            low = [depth[0], s0, z0] if across == 'x' else [s0, depth[0], z0]
+            high = [depth[1], s1, z1] if across == 'x' else [s1, depth[1], z1]
+            box('CabinFrame', trim, low, high)
+
+    # Two windows look north over the fjord; the door is on the west side, towards the path.
+    north, south, west, east = x + 3.0, x - 3.0, y - 2.5, y + 2.5
+    windows = [(y - 1.85, y - 0.95), (y + 0.95, y + 1.85)]
+    sill, lintel = floor + 0.95, floor + 2.0
+    wall('CabinWall', 'x', north, -1, (west, east), [(a, b, sill, lintel) for a, b in windows])
+    wall('CabinWall', 'x', south, 1, (west, east), [])
+    door_from, door_to = x - 0.55, x + 0.55
+    wall('CabinWall', 'y', west, 1, (south + 0.15, north - 0.15), [(door_from, door_to, ground - 0.4, floor + 2.05)])
+    wall('CabinWall', 'y', east, -1, (south + 0.15, north - 0.15), [])
+    for a, b in windows:
+        frame('x', north, -1, a, b, sill, lintel)
+        pane = actors.spawn_actor_from_object(PLANE, unreal.Vector(north - 0.06, (a + b) / 2, (sill + lintel) / 2) * 100, unreal.Rotator(0, -90, 0))
+        pane.set_actor_scale3d(unreal.Vector(lintel - sill, b - a, 1))
+        pane.static_mesh_component.set_material(0, glass)
+        pane.static_mesh_component.set_collision_profile_name('NoCollision')
+        pane.set_actor_label('CabinGlass')
+        box('CabinSill', pine, (north - 0.4, a - 0.05, sill - 0.04), (north - 0.1, b + 0.05, sill))
+    frame('y', west, 1, door_from, door_to, ground - 0.33, floor + 2.05, cross=False)
+    for cx in (north, south):
+        for cy in (west, east):
+            box('CabinCorner', trim, (cx - 0.12, cy - 0.12, ground - 0.4), (cx + 0.12, cy + 0.12, top + 0.05))
+
+    box('CabinFloor', boards, (south + 0.1, west + 0.1, ground - 0.4), (north - 0.1, east - 0.1, floor))
+    box('CabinCeiling', pine, (south + 0.1, west + 0.1, top - 0.08), (north - 0.1, east - 0.1, top), wall=True)
+    for side in (-1, 1):
+        place('CabinRoof', CUBE, snow, (x, y + side * 1.55, top + 1.0), (6.8, 3.7, 0.25), roll=side * 35)
+    place('CabinGable', CUBE, red, (x, y, top + 0.62), (5.9, 2.4, 1.2))
+
+    # The stove stands in the far corner, its pipe up through the roof to the chimney.
+    stove = (south + 0.55, east - 0.62)
+    box('CabinHearth', stone, (stove[0] - 0.42, stove[1] - 0.45, floor), (stove[0] + 0.55, stove[1] + 0.45, floor + 0.03))
+    put('Stove', shape('Stove'), (*stove, floor + 0.03)).static_mesh_component.set_collision_profile_name('BlockAll')
+    pipe = place('StovePipe', CYLINDER, iron, (stove[0] - 0.06, stove[1], (floor + 0.85 + top) / 2), (0.15, 0.15, top - floor - 0.85))
+    pipe.static_mesh_component.set_collision_profile_name('NoCollision')
+    box('CabinChimney', stone, (stove[0] - 0.34, stove[1] - 0.3, top + 0.4), (stove[0] + 0.22, stove[1] + 0.3, top + 2.5))
+    put('Kettle', shape('Kettle'), (stove[0] + 0.02, stove[1] - 0.1, floor + 0.8), 200.0)
+    flame = actors.spawn_actor_from_class(unreal.SkyDreamerCampfire, unreal.Vector(stove[0] + 0.32, stove[1], floor + 0.47) * 100)
+    flame.set_actor_label('StoveLight')
+    flame.set_editor_property('brightness', 9.0)
+    flame.get_components_by_class(unreal.PointLightComponent)[0].set_attenuation_radius(900)
+    crackle = actors.spawn_actor_from_class(unreal.AmbientSound, unreal.Vector(stove[0], stove[1], floor + 0.5) * 100)
+    crackle.set_actor_label('StoveSound')
+    crackle.audio_component.set_sound(sounds['Fire'])
+    crackle.audio_component.set_editor_property('volume_multiplier', 0.25)
+    falloff = unreal.SoundAttenuationSettings()
+    falloff.set_editor_property('attenuation_shape_extents', unreal.Vector(150, 0, 0))
+    falloff.set_editor_property('falloff_distance', 700)
+    crackle.audio_component.set_editor_property('override_attenuation', True)
+    crackle.audio_component.set_editor_property('attenuation_overrides', falloff)
+
+    # A chair at a north window, facing out over the fjord, and a small table with a lamp beside it.
+    chair = (north - 1.1, y + 1.4)
+    put('WindowChair', shape('CabinChair'), (*chair, floor), 0.0)
+    seat((*chair, floor), 0.0)
+    table = (north - 0.45, y + 0.35)
+    box('CabinTable', pine, (table[0] - 0.28, table[1] - 0.32, floor + 0.68), (table[0] + 0.28, table[1] + 0.32, floor + 0.72))
+    for dx in (-0.23, 0.23):
+        for dy in (-0.27, 0.27):
+            box('CabinTableLeg', pine, (table[0] + dx - 0.025, table[1] + dy - 0.025, floor), (table[0] + dx + 0.025, table[1] + dy + 0.025, floor + 0.68))
+    lamp_glow = plain('M_LampGlow', (0.1, 0.06, 0.02), glow=(6.0, 2.6, 0.8))
+    place('OilLamp', SPHERE, lamp_glow, (table[0], table[1] - 0.12, floor + 0.8), (0.09, 0.09, 0.13))
+    box('OilLampBase', iron, (table[0] - 0.05, table[1] - 0.17, floor + 0.72), (table[0] + 0.05, table[1] - 0.07, floor + 0.74))
+    lamp = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(table[0], table[1] - 0.12, floor + 0.85) * 100)
+    lamp.set_actor_label('OilLampLight')
+    light = lamp.point_light_component
+    light.set_editor_property('intensity_units', unreal.LightUnits.LUMENS)
+    light.set_intensity(5)
+    light.set_editor_property('use_temperature', True)
+    light.set_editor_property('temperature', 2200)
+    light.set_attenuation_radius(700)
+    light.set_editor_property('source_radius', 4)
+
+    # The bed along the south wall, under a shelf.
+    bed = (south + 0.6, y - 0.6)
+    box('Bed', pine, (bed[0] - 0.47, bed[1] - 1.0, floor), (bed[0] + 0.47, bed[1] + 1.0, floor + 0.32))
+    box('Mattress', linen, (bed[0] - 0.44, bed[1] - 0.97, floor + 0.32), (bed[0] + 0.44, bed[1] + 0.97, floor + 0.46))
+    box('Blanket', wool, (bed[0] - 0.46, bed[1] - 0.99, floor + 0.46), (bed[0] + 0.46, bed[1] + 0.45, floor + 0.5))
+    box('Pillow', linen, (bed[0] - 0.36, bed[1] + 0.55, floor + 0.46), (bed[0] + 0.36, bed[1] + 0.9, floor + 0.56))
+    box('Shelf', pine, (south + 0.15, bed[1] - 0.7, floor + 1.55), (south + 0.42, bed[1] + 0.7, floor + 1.58))
+    for i, (width, height, colour) in enumerate(((0.05, 0.24, wool), (0.04, 0.22, linen), (0.06, 0.26, iron), (0.05, 0.2, wool), (0.04, 0.23, pine))):
+        at = bed[1] - 0.6 + i * 0.065
+        box('Book', colour, (south + 0.18, at, floor + 1.58), (south + 0.37, at + width, floor + 1.58 + height))
+
+    # A plain black PC on a desk against the east wall, its screen showing slow stars.
+    desk = (x + 0.4, east - 0.45)
+    box('Desk', pine, (desk[0] - 0.6, desk[1] - 0.3, floor + 0.72), (desk[0] + 0.6, desk[1] + 0.3, floor + 0.76))
+    for dx in (-0.55, 0.55):
+        box('DeskLeg', pine, (desk[0] + dx - 0.03, desk[1] - 0.27, floor), (desk[0] + dx + 0.03, desk[1] + 0.27, floor + 0.72))
+    box('Monitor', black, (desk[0] - 0.29, desk[1] + 0.1, floor + 0.88), (desk[0] + 0.29, desk[1] + 0.14, floor + 1.22))
+    box('MonitorStand', black, (desk[0] - 0.03, desk[1] + 0.13, floor + 0.76), (desk[0] + 0.03, desk[1] + 0.16, floor + 0.9))
+    box('MonitorFoot', black, (desk[0] - 0.12, desk[1] + 0.05, floor + 0.76), (desk[0] + 0.12, desk[1] + 0.2, floor + 0.775))
+    box('Keyboard', black, (desk[0] - 0.22, desk[1] - 0.16, floor + 0.76), (desk[0] + 0.22, desk[1] - 0.02, floor + 0.78))
+    box('Mouse', black, (desk[0] + 0.3, desk[1] - 0.12, floor + 0.76), (desk[0] + 0.36, desk[1] - 0.03, floor + 0.785))
+    box('Tower', black, (desk[0] + 0.25, desk[1] - 0.2, floor), (desk[0] + 0.45, desk[1] + 0.22, floor + 0.44))
+    screen = actors.spawn_actor_from_object(PLANE, unreal.Vector(desk[0], desk[1] + 0.095, floor + 1.05) * 100, unreal.Rotator(90, 0, 0))
+    screen.set_actor_scale3d(unreal.Vector(0.54, 0.3, 1))
+    screen.static_mesh_component.set_material(0, screen_material())
+    screen.static_mesh_component.set_collision_profile_name('NoCollision')
+    screen.set_actor_label('Screen')
+    glow = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(desk[0], desk[1] - 0.2, floor + 1.05) * 100)
+    glow.set_actor_label('ScreenLight')
+    light = glow.point_light_component
+    light.set_editor_property('intensity_units', unreal.LightUnits.LUMENS)
+    light.set_intensity(0.6)
+    light.set_light_color(unreal.LinearColor(0.45, 0.6, 1.0))
+    light.set_attenuation_radius(250)
+    put('DeskChair', shape('CabinChair'), (desk[0], desk[1] - 0.65, floor), 90.0)
+
+    # The door swings into the room; the room it guards is where snow does not fall and the wind is muffled.
+    door = actors.spawn_actor_from_class(unreal.SkyDreamerDoor, unreal.Vector(door_from + 0.01, west + 0.04, floor) * 100)
+    door.set_actor_label('CabinDoor')
+    panel = door.get_components_by_class(unreal.StaticMeshComponent)[0]
+    panel.set_static_mesh(CUBE)
+    panel.set_material(0, trim)
+    panel.set_relative_location(unreal.Vector(54, 3, 100), False, False)
+    panel.set_relative_scale3d(unreal.Vector(1.07, 0.05, 2.0))
+    room = door.get_components_by_class(unreal.BoxComponent)[0]
+    centre, half = CABIN_ROOM
+    room.set_world_location(unreal.Vector(*centre) * 100, False, False)
+    room.set_box_extent(unreal.Vector(*half) * 100)
+    door.set_editor_property('open_sound', sounds['DoorOpen'])
+    door.set_editor_property('close_sound', sounds['DoorClose'])
+
+    # A small porch and steps before the door, and firewood stacked against the wall beside it.
+    box('Porch', boards, (x - 1.2, west - 1.0, ground - 0.4), (x + 1.2, west, floor - 0.02))
+    box('PorchStep', boards, (x - 0.7, west - 1.4, ground - 0.4), (x + 0.7, west - 1.0, (ground + floor) / 2 - 0.05))
+    log = shape('Log')
+    for row in range(4):
+        for i in range(6 - row):
+            spot = (x - 2.6 + i * 0.17 + row * 0.085, west - 0.3, ground + row * 0.15)
+            actors.spawn_actor_from_object(log, unreal.Vector(*spot) * 100, unreal.Rotator(0, 0, 0)).set_actor_scale3d(unreal.Vector(0.35, 0.22, 0.35))
+
+
+def screen_material():
+    m = new_material('M_Screen')
+    m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+    code = ('float2 uv = UV * float2(1.8, 1); float3 c = float3(0.004, 0.008, 0.02);'
+            'for (int i = 0; i < 3; i++) {'
+            ' float2 g = uv * (6 + i * 5) + float2(T * (0.02 + 0.015 * i), 0);'
+            ' float2 f = frac(g) - 0.5; float r = frac(sin(dot(floor(g), float2(12.9898, 78.233)) + i) * 43758.5453);'
+            ' float2 o = (float2(frac(r * 13.1), frac(r * 7.7)) - 0.5) * 0.6;'
+            ' c += (r > 0.72) * smoothstep(0.07, 0.0, length(f - o)) * (0.6 + 0.4 * sin(T * 1.3 + r * 40)) * float3(0.8, 0.9, 1.0); }'
+            'return c * 1.4;')
+    node = custom(m, code, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                  dict(UV=materials.create_material_expression(m, unreal.MaterialExpressionTextureCoordinate),
+                       T=materials.create_material_expression(m, unreal.MaterialExpressionTime)))
+    return finish(m, emissive_color=node)
+
+
 def build_camp(wood, sounds):
     x, y = -384, 10
     fire = (x, y, terrain.height(x, y))
@@ -580,7 +794,7 @@ def build_camp(wood, sounds):
         ('Trousers', (0.03, 0.035, 0.05), 0.9), ('Boots', (0.075, 0.04, 0.02), 0.7), ('Mittens', (0.28, 0.025, 0.02), 0.95),
         ('Skin', (0.50, 0.27, 0.18), 0.6), ('Eyes', (0.02, 0.012, 0.01), 0.8),
         ('Hat', (0.05, 0.09, 0.16), 0.95), ('Kayak', (0.30, 0.025, 0.015), 0.35), ('Rim', (0.02, 0.02, 0.022), 0.6),
-        ('Paddle', (0.32, 0.2, 0.08), 0.5), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95))}
+        ('Paddle', (0.32, 0.2, 0.08), 0.5), ('Iron', (0.015, 0.015, 0.017), 0.6), ('Kettle', (0.02, 0.05, 0.13), 0.3), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95))}
     cloth['Wood'] = wood
     cloth['Ember'] = plain('M_Ember', (0.05, 0.02, 0.01), glow=(1.2, 0.22, 0.03))
 
@@ -628,6 +842,8 @@ def build_camp(wood, sounds):
     seat((*rest, terrain.height(*rest) - 0.02), view)
     pile = ahead(-2.0, -3.5)
     put('Cairn', shape('Cairn'), (*pile, terrain.height(*pile) - 0.1), 30.0).static_mesh_component.set_collision_profile_name('BlockAll')
+
+    build_cabin(shape, put, seat, sounds)
 
     end, deck = -240.0, 1.14
     # The kayak waits beside the end of the pier, facing out over the fjord.
@@ -684,10 +900,8 @@ sounds = import_sounds()
 add_footsteps(sounds)
 snow = snow_material()
 water = water_material()
-red = plain('M_CabinRed', (0.22, 0.018, 0.012))
 wood = plain('M_Wood', (0.075, 0.055, 0.042))
 trim = plain('M_Trim', (0.5, 0.48, 0.44))
-window = plain('M_Window', (0.1, 0.06, 0.02), glow=(1.0, 0.42, 0.12))
 
 if assets.does_asset_exist(MAP):
     assets.delete_asset(MAP)
@@ -696,7 +910,7 @@ build_land(snow)
 plant_forest()
 sea = place('Sea', PLANE, water, (0, 0, 0), (60000, 60000, 1))
 sea.static_mesh_component.set_collision_profile_name('NoCollision')
-build_shore(red, wood, trim, snow, window)
+build_shore(wood)
 build_camp(wood, sounds)
 build_sky()
 build_aurora()

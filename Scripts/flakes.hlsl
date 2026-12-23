@@ -14,10 +14,11 @@ return place + (ResolvedView.ViewRight * corner.x - ResolvedView.ViewUp * corner
 // --- Light on a flake: cool night light and the warm lamp at the cabin. In nits.
 float3 away = (P - Lamp) / 100;
 return float3(0.050, 0.058, 0.066) * Brightness + float3(1, 0.5, 0.17) * 0.8 / (dot(away, away) + 0.4);
-// --- Opacity: a soft dot that fades far away, at sea level and behind things.
+// --- Opacity: a soft dot that fades far away, at sea level, inside the cabin and behind things.
 float far = distance(P, C);
 float dot2 = saturate(1 - 2 * length(UV - 0.5));
 float faint = min(1, Size * 900 / max(far, 1));
 float edge = 1 - smoothstep(600 * Spread, 880 * Spread, far);
 float close = smoothstep(40, 160, far);
-return smoothstep(0, 1, dot2) * faint * edge * close * (P.z > 0) * saturate((Depth - far) / 15 + 0.5);
+float outdoors = any(abs(P - Room) > RoomHalf);
+return smoothstep(0, 1, dot2) * faint * edge * close * outdoors * (P.z > 0) * saturate((Depth - far) / 15 + 0.5);
