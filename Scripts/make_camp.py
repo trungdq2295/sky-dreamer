@@ -285,8 +285,51 @@ def chair():
     return {'Wood': surface(shape, (-54, -42, -3), (38, 42, 116), 1.3)}
 
 
+def cabin_chair():
+    """A plain pine chair for indoors: four straight legs, a flat seat at the camp chair's height and a spindle back."""
+    def shape(p):
+        parts = [box(p, (0, 0, 42.4), (22, 23, 1.6), soft=0.6)]
+        parts += [box(p, (x, y, 21), (1.7, 1.7, 21), soft=0.5) for x in (19, -25) for y in (-20, 20)]
+        parts += [box(p, (-3, y, 14), (22, 1.0, 1.0), soft=0.4) for y in (-20, 20)] + [box(p, (19, 0, 14), (1.0, 20, 1.0), soft=0.4)]
+        parts += [box(p, (-27, y, 68), (1.7, 1.7, 26), tilt=-8, soft=0.5) for y in (-20, 20)]
+        parts += [box(p, (-26.5, y, 64), (0.9, 1.2, 21), tilt=-8, soft=0.4) for y in (-10, 0, 10)]
+        parts += [box(p, (-30, 0, 88.5), (1.6, 22, 4), tilt=-8, soft=0.8), box(p, (-24.5, 0, 50), (1.2, 21, 1.6), tilt=-8, soft=0.5)]
+        return np.min(parts, 0) + 0.25 * noise(p * V(1, 1, 0.3), 3)
+    return {'Wood': surface(shape, (-38, -27, -2), (25, 27, 96), 0.9)}
+
+
+def stove():
+    """A small iron wood stove, its door facing +x, with the fire glowing through the door's window."""
+    def iron(p):
+        body = box(p, (0, 0, 44), (21, 24, 30), soft=2.5)
+        top = box(p, (0, 0, 75), (23, 26, 1.6), soft=0.8)
+        legs = np.min([box(p, (x * 15, y * 18, 7), (2, 2, 7), soft=0.6) for x in (-1, 1) for y in (-1, 1)], 0)
+        door = box(p, (21.5, 0, 42), (1.5, 16, 17), soft=1.0)
+        collar = capsule(p, (-6, 0, 76), (-6, 0, 82), 7.5, 7.5)[0]
+        handle = capsule(p, (24, 12, 46), (24, 12, 38), 0.9, 0.9)[0]
+        shell = join(1.5, body, top, legs, collar)
+        return np.minimum(np.minimum(shell, np.maximum(door, -box(p, (22, 0, 44), (3, 11, 9), soft=0.5))), handle)
+    glow = lambda p: box(p, (22, 0, 44), (0.6, 11, 9), soft=0.3)
+    return {'Iron': surface(iron, (-26, -29, -1), (28, 29, 84), 1.0), 'Ember': surface(glow, (20, -13, 33), (24, 13, 55), 0.6)}
+
+
+def kettle():
+    """An old enamel kettle with a curved spout and a wire handle, about 25 cm tall."""
+    def body(p):
+        r = np.hypot(p[..., 0], p[..., 1])
+        bowl = np.maximum(r - 11 + 3.5 * np.clip((p[..., 2] - 9) / 9, 0, 1) ** 2, np.abs(p[..., 2] - 8) - 8) - 0.6
+        lid = capsule(p, (0, 0, 16), (0, 0, 18.5), 1.6, 1.4)[0]
+        spout = capsule(p, (8, 0, 5), (17, 0, 15), 2.6, 1.1)[0]
+        return join(1.2, bowl, lid, spout)
+    def handle(p):
+        a = np.arctan2(p[..., 2] - 17, p[..., 1])
+        ring = np.hypot(np.hypot(p[..., 1], p[..., 2] - 17) - 8, p[..., 0])
+        return np.where(a > 0.15, ring, 99) - 0.55
+    return {'Kettle': surface(body, (-13, -13, -1), (19, 13, 21), 0.6), 'Rim': surface(handle, (-2, -10, 16), (2, 10, 27), 0.4)}
+
+
 if __name__ == '__main__':
-    for name, parts in dict(**figure(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), Boulder=boulder(), Cairn=cairn()).items():
+    for name, parts in dict(**figure(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), CabinChair=cabin_chair(), Boulder=boulder(), Cairn=cairn(), Stove=stove(), Kettle=kettle()).items():
         save(f'{sys.argv[1]}/{name}.obj', parts)
     # Sparks are 1 cm squares, 2 cm apart, that sparks.hlsl moves and sizes.
     with open(f'{sys.argv[1]}/Sparks.obj', 'w') as f:

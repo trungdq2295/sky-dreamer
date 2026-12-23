@@ -1,4 +1,5 @@
 #include "SkyDreamerWeather.h"
+#include "SkyDreamerCabin.h"
 #include "Components/AudioComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -111,14 +112,17 @@ void USkyDreamerWeather::ApplySnow()
 	}
 	const APawn* Player = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
 	const float Height = Player ? FMath::SmoothStep(2000.f, 45000.f, float(Player->GetActorLocation().Z)) : 0.f;
+	const bool bIndoors = Player && ASkyDreamerDoor::IsIndoors(GetWorld(), Player->GetActorLocation());
 	for (const TPair<TObjectPtr<UAudioComponent>, float>& Sound : ClearSounds)
 	{
+		// Walls stand between the player and sounds on the other side of them.
+		const bool bWalled = bIndoors != ASkyDreamerDoor::IsIndoors(GetWorld(), Sound.Key->GetComponentLocation());
 		// The wind blows harder up the mountain.
 		const float Gusts = Sound.Key->Sound && Sound.Key->Sound->GetName() == TEXT("Wind") ? FMath::Lerp(1.f, 2.6f, Height) : 1.f;
 		// Falling snow swallows the high tones.
-		Sound.Key->SetLowPassFilterEnabled(Clouds > 0.f);
-		Sound.Key->SetLowPassFilterFrequency(FMath::Lerp(18000.f, 1500.f, FMath::Sqrt(Clouds)));
-		Sound.Key->SetVolumeMultiplier(Sound.Value * Gusts * FMath::Lerp(1.f, 0.8f, Clouds));
+		Sound.Key->SetLowPassFilterEnabled(Clouds > 0.f || bWalled);
+		Sound.Key->SetLowPassFilterFrequency(bWalled ? 600.f : FMath::Lerp(18000.f, 1500.f, FMath::Sqrt(Clouds)));
+		Sound.Key->SetVolumeMultiplier(Sound.Value * Gusts * FMath::Lerp(1.f, 0.8f, Clouds) * (bWalled ? 0.3f : 1.f));
 	}
 	if (Fog)
 	{

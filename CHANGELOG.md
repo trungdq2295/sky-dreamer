@@ -2,6 +2,13 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.12.0 (2026-12-23)
+
+- The cabin is now a red Lapland cabin you can go inside: press E to open and close the creaking door
+- Inside: a wood stove with a kettle, a bed, a shelf of books, an oil lamp and a plain black PC with a star screensaver
+- Sit on the chair at the north window and watch the aurora from indoors
+- The wind is muffled inside the cabin, the stove is muffled outside it, and no snow falls indoors
+
 ## v0.11.0 (2026-12-22)
 
 - A trail up the mountain behind the cabin, zig-zagging 1.3 km up to a lookout 470 m above the fjord, with a boulder to sit on

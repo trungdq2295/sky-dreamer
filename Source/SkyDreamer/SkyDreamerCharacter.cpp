@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkyDreamerCharacter.h"
+#include "SkyDreamerCabin.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -189,7 +190,8 @@ void ASkyDreamerCharacter::SitOn(ASkyDreamerSeat* Chosen)
 	GetWorld()->OverlapMultiByChannel(Near, Seat->GetActorLocation(), FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(130.f));
 	for (const FOverlapResult& Each : Near)
 	{
-		if (Each.GetActor() && !Each.GetActor()->IsA<ALandscapeProxy>())
+		// Walls of a room are never seen through, however close the seat stands to them.
+		if (Each.GetActor() && !Each.GetActor()->IsA<ALandscapeProxy>() && !Each.GetActor()->ActorHasTag(TEXT("Wall")))
 		{
 			SitBeside.AddUnique(Each.GetActor());
 		}
@@ -367,6 +369,7 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 	FCollisionQueryParams Clear(NAME_None, false, this);
 	Clear.AddIgnoredActors(SitBeside);
 	float Tilt = 0.f;
+	FVector FirstWall = Wanted;
 	// A slope rising behind the seat lifts the camera over it, looking down at the sitter.
 	for (int32 Lift = 0; Lift < 8; ++Lift)
 	{
@@ -377,12 +380,33 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 			Tilt = -FMath::RadiansToDegrees(FMath::Atan2(60.f * Lift, FVector::Dist2D(Try, Floor)));
 			break;
 		}
+		if (Lift == 0)
+		{
+			FirstWall = Wall.Location;
+		}
 		if (Lift == 7)
 		{
-			Wanted = Wall.Location;
+			// Indoors the ceiling stops the camera rising, so it stays where the wall first stopped it.
+			Wanted = FirstWall;
+		}
+	}
+	// Indoors, a window lets the camera through the wall, so it is kept inside the room.
+	if (ASkyDreamerDoor::IsIndoors(GetWorld(), Head))
+	{
+		for (int32 Step = 0; Step < 20 && !ASkyDreamerDoor::IsIndoors(GetWorld(), Wanted); ++Step)
+		{
+			Wanted = FMath::Lerp(Wanted, Head, 0.15f);
 		}
 	}
 	const FVector Offset = Wanted - GetActorLocation();
+	// With no room behind the seat the camera would be inside the sitter, so the sitter steps out of view.
+	if (FVector::Dist(Wanted, Head) < 90.f)
+	{
+		for (UStaticMeshComponent* Part : Sitter)
+		{
+			Part->SetVisibility(false);
+		}
+	}
 	SitCamera = SitView < 0.1f ? Offset : FMath::VInterpTo(SitCamera, Offset, DeltaSeconds, 9.f);
 	CameraBoom->TargetOffset = FMath::Lerp(FVector(0.f, 0.f, 20.f), SitCamera, FMath::SmoothStep(0.f, 1.f, SitView));
 	SitTilt = FMath::FInterpTo(SitTilt, Tilt, DeltaSeconds, 4.f);
