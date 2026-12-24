@@ -27,7 +27,7 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 | Mouse | Look around |
 | Left Shift | Go faster |
 | Space | Jump |
-| E | Sit down by the fire, on the pier, at the lookout or at the cabin window, open and close the cabin door, get in and out of the kayak, and stand up again |
+| E | Sit down by the fire, on the pier, at the lookout, on the summit or at the cabin window, open and close the cabin door, get in and out of the kayak, and stand up again |
 | Mouse wheel | Zoom in and out while sitting |
 | Esc | Pause or quit |
 
