@@ -62,6 +62,9 @@ TRAIL_RISE = 0.42
 TRAIL_TURN = 14.0
 TRAIL_WIDTH = 2.5
 LOOKOUT_RADIUS = 7.0
+SUMMIT_NEAR = (-648.0, 1005.0)
+SUMMIT_LEG = 60.0
+SUMMIT_RADIUS = 6.0
 _CELL = 20.0
 
 
@@ -88,6 +91,89 @@ def _uphill_to(x, h, y):
         middle = (low + high) / 2
         low, high = (middle, high) if _mountain(x, middle) < h else (low, middle)
     return (low + high) / 2
+
+
+def _slope(x, y):
+    e = 3.0
+    return (_mountain(x + e, y) - _mountain(x - e, y)) / (2 * e), (_mountain(x, y + e) - _mountain(x, y - e)) / (2 * e)
+
+
+def _onto(x, y, h, share=1.0):
+    """Moves (x, y) a share of the way along the slope to where the ground stands at height h."""
+    tx, ty = x, y
+    for _ in range(6):
+        gx, gy = _slope(tx, ty)
+        steep = math.hypot(gx, gy)
+        if steep < 0.2:
+            break
+        d = max(-4.0, min(4.0, (h - _mountain(tx, ty)) / steep))
+        tx, ty = tx + gx / steep * d, ty + gy / steep * d
+    return x + (tx - x) * share, y + (ty - y) * share
+
+
+def _peak(x, y):
+    for step in (4.0, 2.0, 1.0, 0.5, 0.25):
+        for _ in range(60):
+            best = max((_mountain(x + i * step, y + j * step), x + i * step, y + j * step) for i in (-1, 0, 1) for j in (-1, 0, 1))
+            if best[1:] == (x, y):
+                break
+            x, y = best[1:]
+    return x, y, _mountain(x, y)
+
+
+def _summit_climb(points):
+    """On from the lookout to the peak above it: across the face in short legs with hairpins, then round and round the top."""
+    px, py, top = _peak(*SUMMIT_NEAR)
+    top -= 1.0
+    x, y, h = points[-1]
+    sx, sy = x, y
+    ax, ay = px - x, py - y
+    ax, ay = ax / math.hypot(ax, ay), ay / math.hypot(ax, ay)
+    off_line = lambda x, y: (x - px) * ay - (y - py) * ax
+    # On the way the lower trail came, so the two do not run side by side.
+    side = 1.0
+
+    def add(nx, ny, nh):
+        nonlocal x, y, h
+        x, y, h = nx, ny, nh
+        points.append((x, y, h))
+
+    def across():
+        gx, gy = _slope(x, y)
+        steep = math.hypot(gx, gy)
+        return gx / steep, gy / steep, -gy / steep * side, gx / steep * side
+
+    while top - h > TRAIL_RISE * math.hypot(px - x, py - y) * 0.9 and math.hypot(px - x, py - y) >= 60:
+        ux, uy, cx, cy = across()
+        # Level until clear of the lookout, so the climb does not start with a step off its edge.
+        rise = TRAIL_RISE * smoothstep(LOOKOUT_RADIUS + 1, LOOKOUT_RADIUS + 11, math.hypot(x - sx, y - sy))
+        nx, ny = _onto(x + 2 * cx, y + 2 * cy, h + 2 * rise)
+        far, jump = math.hypot(px - x, py - y), math.hypot(nx - x, ny - y)
+        if jump > 3.5 or (abs(off_line(nx, ny)) > min(SUMMIT_LEG, 0.5 * far) and abs(off_line(nx, ny)) > abs(off_line(x, y))):
+            middle = (x + ux * TRAIL_TURN, y + uy * TRAIL_TURN)
+            for i in range(1, 21):
+                a = math.pi * i / 20
+                tx = middle[0] - ux * TRAIL_TURN * math.cos(a) + cx * TRAIL_TURN * math.sin(a)
+                ty = middle[1] - uy * TRAIL_TURN * math.cos(a) + cy * TRAIL_TURN * math.sin(a)
+                add(tx, ty, h + TRAIL_RISE * math.hypot(tx - x, ty - y))
+            side = -side
+            for i in range(1, 21):
+                ux, uy, cx, cy = across()
+                tx, ty = _onto(x + 2 * cx, y + 2 * cy, h + 2 * TRAIL_RISE, smoothstep(0, 20, i))
+                add(tx, ty, h + TRAIL_RISE * math.hypot(tx - x, ty - y))
+            continue
+        add(nx, ny, h + rise * jump)
+    # Round the top, closing in as it rises.
+    ux, uy, cx, cy = across()
+    r0, a = math.hypot(x - px, y - py), math.atan2(y - py, x - px)
+    turn = 1.0 if (x - px) * cy - (y - py) * cx < 0 else -1.0
+    shrink, r = (r0 - min(SUMMIT_RADIUS - 1, r0)) / max(1.0, (top - h) / TRAIL_RISE / 2), r0
+    while h < top - 1e-3:
+        r = max(min(SUMMIT_RADIUS - 1, r0), r - shrink)
+        a += turn * 2 / max(r, 3.0)
+        tx, ty = px + r * math.cos(a), py + r * math.sin(a)
+        add(tx, ty, min(top, h + TRAIL_RISE * math.hypot(tx - x, ty - y)))
+    add(px, py, top)
 
 
 def _trail():
@@ -126,16 +212,19 @@ def _trail():
     # Level for the last stretch, so it runs into the lookout without a step.
     for _ in range(18):
         walk(x + step, 0.0)
+    lookout = len(points) - 1
+    _summit_climb(points)
     cells = {}
     for i, ((x0, y0, h0), (x1, y1, h1)) in enumerate(zip(points, points[1:])):
         for cx in range(int((min(x0, x1) - 16) // _CELL), int((max(x0, x1) + 16) // _CELL) + 1):
             for cy in range(int((min(y0, y1) - 16) // _CELL), int((max(y0, y1) + 16) // _CELL) + 1):
                 cells.setdefault((cx, cy), []).append(i)
-    return points, cells
+    return points, cells, lookout
 
 
-TRAIL, _TRAIL_CELLS = _trail()
-LOOKOUT = TRAIL[-1]
+TRAIL, _TRAIL_CELLS, _LOOKOUT_AT = _trail()
+LOOKOUT = TRAIL[_LOOKOUT_AT]
+SUMMIT = TRAIL[-1]
 
 
 def trail(x, y):
@@ -151,6 +240,9 @@ def trail(x, y):
     lookout = math.hypot(x - LOOKOUT[0], y - LOOKOUT[1])
     if lookout < LOOKOUT_RADIUS + 12 and lookout - LOOKOUT_RADIUS < best:
         best, height_there = max(0.0, lookout - LOOKOUT_RADIUS), LOOKOUT[2]
+    summit = math.hypot(x - SUMMIT[0], y - SUMMIT[1])
+    if summit < SUMMIT_RADIUS + 12 and summit - SUMMIT_RADIUS < best:
+        best, height_there = max(0.0, summit - SUMMIT_RADIUS), SUMMIT[2]
     return best, height_there
 
 

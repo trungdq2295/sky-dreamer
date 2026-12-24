@@ -111,7 +111,9 @@ void USkyDreamerWeather::ApplySnow()
 		Light.Key->SetIntensity(Light.Value * FMath::Lerp(1.f, 0.6f, Clouds) * (bAuroraGlow && Sky ? Sky->GetAuroraStrength() : 1.f));
 	}
 	const APawn* Player = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
-	const float Height = Player ? FMath::SmoothStep(2000.f, 45000.f, float(Player->GetActorLocation().Z)) : 0.f;
+	const float Up = Player ? float(Player->GetActorLocation().Z) : 0.f;
+	// Grows all the way up the trail to the lookout, and on again to the summit.
+	const float Height = FMath::SmoothStep(2000.f, 45000.f, Up) + 0.5f * FMath::SmoothStep(45000.f, 94000.f, Up);
 	const bool bIndoors = Player && ASkyDreamerDoor::IsIndoors(GetWorld(), Player->GetActorLocation());
 	for (const TPair<TObjectPtr<UAudioComponent>, float>& Sound : ClearSounds)
 	{

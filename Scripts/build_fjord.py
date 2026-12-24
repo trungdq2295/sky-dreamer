@@ -24,6 +24,7 @@ AURORA = open(os.path.join(PROJECT, 'Scripts/aurora.hlsl')).read()
 SNOW = open(os.path.join(PROJECT, 'Scripts/snow.hlsl')).read()
 CLOUDS = open(os.path.join(PROJECT, 'Scripts/clouds.hlsl')).read()
 FLAMES = open(os.path.join(PROJECT, 'Scripts/flames.hlsl')).read()
+SMOKE = open(os.path.join(PROJECT, 'Scripts/smoke.hlsl')).read()
 CABIN = (-395.0, 12.0)
 CABIN_FLOOR = terrain.height(*CABIN) + 0.25
 # The room inside the cabin, as centre and half size in metres, where no snow falls.
@@ -569,6 +570,23 @@ def flame_materials(fire):
     return result
 
 
+def smoke_material(name, top, near):
+    """Pale smoke rising from the chimney, faintly lit by the night."""
+    stand, thickness = (part.split('\n', 1)[1] for part in SMOKE.split('// ---')[1:])
+    m = new_material(name)
+    m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property('two_sided', True)
+    inputs = dict(P=materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition),
+                  C=materials.create_material_expression(m, unreal.MaterialExpressionCameraPositionWS),
+                  UV=materials.create_material_expression(m, unreal.MaterialExpressionTextureCoordinate),
+                  T=materials.create_material_expression(m, unreal.MaterialExpressionTime),
+                  Top=constant(m, tuple(v * 100 for v in top)), Near=constant(m, near))
+    return finish(m, world_position_offset=custom(m, stand, unreal.CustomMaterialOutputType.CMOT_FLOAT3, {k: inputs[k] for k in ('P', 'C', 'UV', 'Top', 'Near')}),
+                  opacity=custom(m, thickness, unreal.CustomMaterialOutputType.CMOT_FLOAT1, {k: inputs[k] for k in ('UV', 'T', 'Near')}),
+                  emissive_color=constant(m, (0.024, 0.027, 0.034)))
+
+
 def planks(name, color, axis, spacing):
     """Boards side by side across the axis, with dark seams between them and a little grain."""
     m = new_material(name)
@@ -672,6 +690,11 @@ def build_cabin(shape, put, seat, sounds):
     pipe = place('StovePipe', CYLINDER, iron, (stove[0] - 0.06, stove[1], (floor + 0.85 + top) / 2), (0.15, 0.15, top - floor - 0.85))
     pipe.static_mesh_component.set_collision_profile_name('NoCollision')
     box('CabinChimney', stone, (stove[0] - 0.34, stove[1] - 0.3, top + 0.4), (stove[0] + 0.22, stove[1] + 0.3, top + 2.5))
+    for i, near in enumerate((-10.0, 12.0)):
+        chimney_top = (stove[0] - 0.06, stove[1], top + 2.55)
+        smoke = place(f'ChimneySmoke{i}', PLANE, smoke_material(f'M_Smoke{i}', chimney_top, near), (chimney_top[0], chimney_top[1], chimney_top[2] + 4.5), (9, 9, 1))
+        smoke.static_mesh_component.set_collision_profile_name('NoCollision')
+        smoke.static_mesh_component.set_editor_property('cast_shadow', False)
     put('Kettle', shape('Kettle'), (stove[0] + 0.02, stove[1] - 0.1, floor + 0.8), 200.0)
     flame = actors.spawn_actor_from_class(unreal.SkyDreamerCampfire, unreal.Vector(stove[0] + 0.32, stove[1], floor + 0.47) * 100)
     flame.set_actor_label('StoveLight')
@@ -842,6 +865,14 @@ def build_camp(wood, sounds):
     seat((*rest, terrain.height(*rest) - 0.02), view)
     pile = ahead(-2.0, -3.5)
     put('Cairn', shape('Cairn'), (*pile, terrain.height(*pile) - 0.1), 30.0).static_mesh_component.set_collision_profile_name('BlockAll')
+
+    # The summit above the lookout: a cairn on the very top, and a boulder facing out over the fjord and the sea.
+    sx, sy, sz = terrain.SUMMIT
+    view = math.degrees(math.atan2(-sy, 2500 - sx))
+    rest = (sx + 4.0 * math.cos(math.radians(view)), sy + 4.0 * math.sin(math.radians(view)))
+    put('SummitBoulder', shape('Boulder'), (*rest, terrain.height(*rest) - 0.02), view)
+    seat((*rest, terrain.height(*rest) - 0.02), view)
+    put('SummitCairn', shape('Cairn'), (sx - 1.5, sy + 1.0, terrain.height(sx - 1.5, sy + 1.0) - 0.1), 75.0).static_mesh_component.set_collision_profile_name('BlockAll')
 
     build_cabin(shape, put, seat, sounds)
 

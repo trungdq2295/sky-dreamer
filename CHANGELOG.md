@@ -2,6 +2,12 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.14.0 (2026-12-24)
+
+- The trail now goes on from the lookout to the summit at 940 m, about 1.1 km more, with a cairn and a boulder to sit on looking out over the fjord and the sea
+- The wind keeps growing above the lookout, all the way to the top
+- Faint smoke rises from the cabin chimney and leans with the wind
+
 ## v0.13.0 (2026-12-23)
 
 - A new Sky option in the pause menu: Day and night, or Night only
