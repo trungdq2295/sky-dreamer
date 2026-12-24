@@ -14,3 +14,4 @@ Real field recordings from Freesound, all released under CC0 (free to use, no cr
 | paddle.mp3 | [Paddling a Kayak](https://freesound.org/s/503208/) by Danjocross |
 | door.mp3 | [Creaking Door](https://freesound.org/s/473794/) by BennettFilmTeacher |
 | fire.mp3 | [Campfire Close Crackling Sticks](https://freesound.org/s/588401/) by FunWithSound |
+| husky.mp3 | [Husky dog barking and "talking"](https://freesound.org/s/535458/) by exe2be |
