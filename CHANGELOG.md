@@ -2,6 +2,14 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.15.0 (2026-12-24)
+
+- 100 animals now live around the fjord: 10 huskies in two packs on the shore in front of the cabin, and 90 reindeer in herds from the shore all the way up the valley, calves among them
+- Reindeer walk, trot and gallop, graze with their heads in the snow, paw for food, lie down to rest, and now and then the whole herd sets off together for fresh ground
+- Most reindeer let you walk among them; a few shy ones step away when you come close
+- Huskies chase each other in turns, sniff the snow, rest and bark now and then
+- Hoof steps in the snow and husky barks
+
 ## v0.14.0 (2026-12-24)
 
 - The trail now goes on from the lookout to the summit at 940 m, about 1.1 km more, with a cairn and a boulder to sit on looking out over the fjord and the sea

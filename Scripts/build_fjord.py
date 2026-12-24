@@ -1,6 +1,7 @@
 """Builds /Game/Maps/Fjord from scratch. Run through Scripts/build_fjord.sh."""
 import json
 import math
+import random
 import os
 import sys
 
@@ -600,6 +601,54 @@ def planks(name, color, axis, spacing):
     return finish(m, base_color=color_node, roughness=constant(m, 0.8))
 
 
+# Herds as kind, home in metres and how many: two packs of huskies and a herd of reindeer on the shore in front of where you start, more all the way up the valley.
+HERDS = (('Husky', (-368.0, -35.0), 6), ('Husky', (-372.0, 42.0), 4), ('Reindeer', (-348.0, 2.0), 10),
+         ('Reindeer', (-540.0, -120.0), 10), ('Reindeer', (-620.0, 20.0), 9),
+         ('Reindeer', (-700.0, -130.0), 7), ('Reindeer', (-800.0, -40.0), 8), ('Reindeer', (-900.0, 40.0), 6),
+         ('Reindeer', (-1000.0, -120.0), 10), ('Reindeer', (-1100.0, 10.0), 7), ('Reindeer', (-1250.0, -90.0), 8),
+         ('Reindeer', (-1400.0, 0.0), 7), ('Reindeer', (-1550.0, -80.0), 8))
+ANIMAL_PARTS = ('Body', 'Head', 'Tail', 'FrontLUpper', 'FrontLLower', 'FrontRUpper', 'FrontRLower', 'HindLUpper', 'HindLLower', 'HindRUpper', 'HindRLower')
+
+
+def build_animals(shape, sounds):
+    """Reindeer herds along the valley and huskies playing near the cabin, each animal living its own life."""
+    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    lods = unreal.EditorScriptingMeshReductionOptions()
+    lods.set_editor_property('auto_compute_lod_screen_size', False)
+    levels = []
+    for share, size in ((1.0, 1.0), (0.3, 0.12), (0.08, 0.03)):
+        level = unreal.EditorScriptingMeshReductionSettings()
+        level.set_editor_property('percent_triangles', share)
+        level.set_editor_property('screen_size', size)
+        levels.append(level)
+    lods.set_editor_property('reduction_settings', levels)
+    meshes = {}
+    for kind in ('Reindeer', 'Husky'):
+        meshes[kind] = []
+        for part in ANIMAL_PARTS:
+            mesh = shape(kind + part)
+            editor.set_lods(mesh, lods)
+            assets.save_loaded_asset(mesh, only_if_is_dirty=False)
+            meshes[kind].append(mesh)
+    steps = [sound for name, sound in sorted(sounds.items()) if name.startswith('SnowStep')]
+    barks = [sound for name, sound in sorted(sounds.items()) if name.startswith('Bark')]
+    rng = random.Random(17)
+    for herd, (kind, (hx, hy), count) in enumerate(HERDS):
+        for i in range(count):
+            spread = 4 + 1.5 * count
+            ax, ay = hx + rng.uniform(-spread, spread), hy + rng.uniform(-spread, spread)
+            animal = actors.spawn_actor_from_class(unreal.SkyDreamerAnimal, unreal.Vector(ax, ay, terrain.height(ax, ay)) * 100,
+                                                   unreal.Rotator(0, 0, rng.uniform(0, 360)))
+            # A few calves among the grown reindeer.
+            animal.set_actor_scale3d(unreal.Vector(1, 1, 1) * (rng.uniform(0.7, 0.8) if kind == 'Reindeer' and i % 3 == 2 else rng.uniform(0.92, 1.06)))
+            animal.set_actor_label(f'{kind}{herd}_{i}')
+            animal.set_editor_property('kind', getattr(unreal.SkyDreamerAnimalKind, kind.upper()))
+            animal.set_editor_property('herd', herd)
+            animal.set_editor_property('part_meshes', meshes[kind])
+            animal.set_editor_property('steps', steps)
+            animal.set_editor_property('calls', barks if kind == 'Husky' else [])
+
+
 def build_cabin(shape, put, seat, sounds):
     """The red cabin by the shore, with a door to open and a warm room inside."""
     x, y = CABIN
@@ -817,7 +866,9 @@ def build_camp(wood, sounds):
         ('Trousers', (0.03, 0.035, 0.05), 0.9), ('Boots', (0.075, 0.04, 0.02), 0.7), ('Mittens', (0.28, 0.025, 0.02), 0.95),
         ('Skin', (0.50, 0.27, 0.18), 0.6), ('Eyes', (0.02, 0.012, 0.01), 0.8),
         ('Hat', (0.05, 0.09, 0.16), 0.95), ('Kayak', (0.30, 0.025, 0.015), 0.35), ('Rim', (0.02, 0.02, 0.022), 0.6),
-        ('Paddle', (0.32, 0.2, 0.08), 0.5), ('Iron', (0.015, 0.015, 0.017), 0.6), ('Kettle', (0.02, 0.05, 0.13), 0.3), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95))}
+        ('Paddle', (0.32, 0.2, 0.08), 0.5), ('Iron', (0.015, 0.015, 0.017), 0.6), ('Kettle', (0.02, 0.05, 0.13), 0.3), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95),
+        ('ReindeerCoat', (0.17, 0.12, 0.085), 0.95), ('ReindeerPale', (0.55, 0.5, 0.42), 0.95), ('Antler', (0.30, 0.24, 0.16), 0.7),
+        ('Hoof', (0.02, 0.018, 0.016), 0.6), ('HuskyGrey', (0.24, 0.24, 0.25), 0.95), ('HuskyWhite', (0.7, 0.7, 0.68), 0.95))}
     cloth['Wood'] = wood
     cloth['Ember'] = plain('M_Ember', (0.05, 0.02, 0.01), glow=(1.2, 0.22, 0.03))
 
@@ -875,6 +926,7 @@ def build_camp(wood, sounds):
     put('SummitCairn', shape('Cairn'), (sx - 1.5, sy + 1.0, terrain.height(sx - 1.5, sy + 1.0) - 0.1), 75.0).static_mesh_component.set_collision_profile_name('BlockAll')
 
     build_cabin(shape, put, seat, sounds)
+    build_animals(shape, sounds)
 
     end, deck = -240.0, 1.14
     # The kayak waits beside the end of the pier, facing out over the fjord.

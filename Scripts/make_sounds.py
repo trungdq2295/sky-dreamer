@@ -113,6 +113,12 @@ def main(folder):
         n, rise, fall = len(cut), int(0.05 * RATE), int(0.4 * RATE)
         cut = [s * min(1, i / rise) * min(1, (n - i) / fall) for i, s in enumerate(cut)]
         write(f'{folder}/{name}.wav', [[0.08 * s / loudness(cut) for s in cut]])
+    husky = highpass(load('husky', 1)[0], 90)
+    for i, (start, end) in enumerate(((1.42, 2.55), (2.64, 2.88), (3.16, 3.44), (3.62, 3.91)), 1):
+        cut = husky[int(start * RATE):int(end * RATE)]
+        n, edge = len(cut), int(0.02 * RATE)
+        cut = [s * min(1, i / edge) * min(1, (n - i) / edge) for i, s in enumerate(cut)]
+        write(f'{folder}/Bark{i}.wav', [[0.1 * s / loudness(cut) for s in cut]])
     breath = [highpass(load('breath', 1)[0], 90)]
     write(f'{folder}/Breath.wav', loop(breath, calmest(breath[0], 6), 6, 0.4))
 
