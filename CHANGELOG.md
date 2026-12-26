@@ -2,6 +2,10 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.20.0 (2026-12-26)
+
+- The mountains close in around the cabin: the west wall stands nearer and the east wall rises steeper behind it, and the reindeer up the valley moved onto the narrower floor
+
 ## v0.19.0 (2026-12-26)
 
 - You have a body: the same person who sits by the fire walks with slow, heavy steps, runs with the arms swinging, and lifts their head to the sky after standing still for a few seconds
