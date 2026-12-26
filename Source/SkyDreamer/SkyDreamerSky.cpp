@@ -72,6 +72,28 @@ static float DegreesUp(const UDirectionalLightComponent* Light)
 	return Light ? FMath::RadiansToDegrees(FMath::Asin(-Light->GetForwardVector().Z)) : -90.f;
 }
 
+float USkyDreamerSky::GetHour() const
+{
+	return Sky ? Sky->GetTimeOfDay() : 0.f;
+}
+
+float USkyDreamerSky::GetMoonDegreesUp() const
+{
+	return DegreesUp(Moon);
+}
+
+float USkyDreamerSky::GetMoonPhase() const
+{
+	if (!Sky)
+	{
+		return 0.f;
+	}
+	const FDateTime Date = Sky->bUseCurrentDate ? FDateTime::Now() : FDateTime(Sky->Year, int32(Sky->Month), Sky->Day) + FTimespan::FromDays(Sky->SequenceLoopCount);
+	// Days since a known new moon, on 6 January 2000 at 18:14, over the length of a lunar month.
+	const double Days = (Date - FDateTime(2000, 1, 6, 18, 14)).GetTotalDays() + GetHour() / 24.0;
+	return float(FMath::Frac(Days / 29.530588));
+}
+
 float USkyDreamerSky::GetCloudBrightness() const
 {
 	const float Night = FMath::Lerp(0.35f, 1.f, FMath::SmoothStep(-3.f, 6.f, DegreesUp(Moon)));

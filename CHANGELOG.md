@@ -2,6 +2,10 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.18.0 (2026-12-26)
+
+- Sit at the PC in the cabin with E: its screen shows tonight's sky in a few lines, the time, how the aurora is doing, the Moon's phase and whether it is up, and the weather
+
 ## v0.17.0 (2026-12-26)
 
 - Ride a reindeer: walk up to a grown one and press E to get on. W walks, Shift and W gallops, A and D turn, S backs up, Space jumps, and E gets off again

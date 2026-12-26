@@ -27,7 +27,7 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 | Mouse | Look around |
 | Left Shift | Go faster |
 | Space | Jump |
-| E | Sit down by the fire, on the pier, at the lookout, on the summit or at the cabin window, open and close the cabin door, get in and out of the kayak, get on and off a reindeer, and stand up again |
+| E | Sit down by the fire, on the pier, at the lookout, on the summit, at the cabin window or at the PC, open and close the cabin door, get in and out of the kayak, get on and off a reindeer, and stand up again |
 | W A S D on a reindeer | Walk, turn and back up; hold Left Shift to gallop and press Space to jump |
 | Mouse wheel | Zoom in and out while sitting |
 | Esc | Pause or quit |

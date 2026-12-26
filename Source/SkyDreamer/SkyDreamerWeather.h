@@ -22,6 +22,9 @@ public:
 
 	ESkyDreamerWeather GetChoice() const { return Choice; }
 
+	/** How much snow is falling now, from 0 for a clear night to 1 for heavy snow. */
+	float GetSnow() const { return Snow; }
+
 	virtual void OnWorldBeginPlay(UWorld& World) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(USkyDreamerWeather, STATGROUP_Tickables); }

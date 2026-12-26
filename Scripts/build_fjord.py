@@ -791,7 +791,7 @@ def build_cabin(shape, put, seat, sounds):
         at = bed[1] - 0.6 + i * 0.065
         box('Book', colour, (south + 0.18, at, floor + 1.58), (south + 0.37, at + width, floor + 1.58 + height))
 
-    # A plain black PC on a desk against the east wall, its screen showing slow stars.
+    # A plain black PC on a desk against the east wall, its screen showing slow stars and tonight's sky. Sit at it with E.
     desk = (x + 0.4, east - 0.45)
     box('Desk', pine, (desk[0] - 0.6, desk[1] - 0.3, floor + 0.72), (desk[0] + 0.6, desk[1] + 0.3, floor + 0.76))
     for dx in (-0.55, 0.55):
@@ -815,6 +815,11 @@ def build_cabin(shape, put, seat, sounds):
     light.set_light_color(unreal.LinearColor(0.45, 0.6, 1.0))
     light.set_attenuation_radius(250)
     put('DeskChair', shape('CabinChair'), (desk[0], desk[1] - 0.65, floor), 90.0)
+    seat((desk[0], desk[1] - 0.65, floor), 90.0)
+    # Tonight's sky in a few lines on the screen, just in front of the stars.
+    text = actors.spawn_actor_from_class(unreal.SkyDreamerScreen, unreal.Vector(desk[0] + 0.25, desk[1] + 0.088, floor + 1.17) * 100, unreal.Rotator(0, 0, -90))
+    text.set_actor_label('ScreenText')
+    text.get_component_by_class(unreal.TextRenderComponent).set_material(0, unreal.load_asset('/Engine/EngineMaterials/UnlitText'))
 
     # The door swings into the room; the room it guards is where snow does not fall and the wind is muffled.
     door = actors.spawn_actor_from_class(unreal.SkyDreamerDoor, unreal.Vector(door_from + 0.01, west + 0.04, floor) * 100)
