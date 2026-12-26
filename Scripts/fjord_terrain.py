@@ -72,13 +72,18 @@ def _mountain(x, y):
     shore = shore_distance(x, y)
     middle = y - 140 * math.sin((x - HEAD_X) / 1700.0)
     side = abs(middle) - HALF_WIDTH
+    # Behind the head the walls rise steeper, and the west one leans in over the valley floor; the cabin already stands
+    # where the east wall starts. The far ridges and the summit stay where they were.
+    behind = smoothstep(-100, 100, HEAD_X - x)
+    if middle < 0:
+        side += 150 * behind * (1 - smoothstep(600, 1000, abs(middle)))
     # The east wall comes in close behind the cabin, where the trail climbs it.
     if middle > 0:
         side += 225 * (1 - smoothstep(250, 650, abs(x + 560)))
     else:
         side += 120 * smoothstep(0, 250, HEAD_X - x)
     # The valley ends in a ring of mountains under a kilometre behind the cabin, so the land stays small.
-    rise = max(smoothstep(0, 750, side), 0.42 * smoothstep(500, 3200, HEAD_X - x), smoothstep(650, 1350, HEAD_X - x + 260 * (noise(x / 240, y / 240) - 0.5) + 0.25 * abs(middle)))
+    rise = max(smoothstep(0, 750 - 250 * behind, side), 0.42 * smoothstep(500, 3200, HEAD_X - x), smoothstep(650, 1350, HEAD_X - x + 260 * (noise(x / 240, y / 240) - 0.5) + 0.25 * abs(middle)))
     # The nearest peaks stay lower, to keep the sky open above the cabin.
     peaks = rise * (420 + 1050 * ridges(x, y)) * (0.6 + 0.4 * smoothstep(700, 2000, side))
     peaks *= 1 - 0.97 * smoothstep(2900, 3950, x)

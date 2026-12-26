@@ -603,9 +603,9 @@ def planks(name, color, axis, spacing):
 
 # Herds as kind, home in metres and how many: two packs of huskies and a herd of reindeer on the shore in front of where you start, more all the way up the valley to the mountains at its end.
 HERDS = (('Husky', (-368.0, -35.0), 6), ('Husky', (-372.0, 42.0), 4), ('Reindeer', (-348.0, 2.0), 10),
-         ('Reindeer', (-460.0, -120.0), 9), ('Reindeer', (-540.0, -30.0), 9), ('Reindeer', (-600.0, -160.0), 8),
-         ('Reindeer', (-660.0, -60.0), 8), ('Reindeer', (-730.0, -150.0), 8), ('Reindeer', (-790.0, -20.0), 8),
-         ('Reindeer', (-850.0, -120.0), 8), ('Reindeer', (-910.0, -40.0), 7), ('Reindeer', (-960.0, -60.0), 7))
+         ('Reindeer', (-460.0, -40.0), 9), ('Reindeer', (-540.0, -10.0), 9), ('Reindeer', (-600.0, -45.0), 8),
+         ('Reindeer', (-660.0, -30.0), 8), ('Reindeer', (-730.0, -40.0), 8), ('Reindeer', (-790.0, -20.0), 8),
+         ('Reindeer', (-850.0, -40.0), 8), ('Reindeer', (-910.0, -40.0), 7), ('Reindeer', (-960.0, -60.0), 7))
 ANIMAL_PARTS = ('Body', 'Head', 'Tail', 'FrontLUpper', 'FrontLLower', 'FrontRUpper', 'FrontRLower', 'HindLUpper', 'HindLLower', 'HindRUpper', 'HindRLower')
 
 
