@@ -40,6 +40,10 @@ class ASkyDreamerCharacter : public ACharacter
 	// Transient: a saved copy of the list would hide parts added since.
 	UPROPERTY(VisibleAnywhere, Transient, Category="Components")
 	TArray<TObjectPtr<UStaticMeshComponent>> Sitter;
+
+	/** The player's own body on foot: seen in the third person view, and its shadow in the first. */
+	UPROPERTY(VisibleAnywhere, Transient, Category="Components")
+	TArray<TObjectPtr<UStaticMeshComponent>> Walker;
 	
 protected:
 
@@ -83,6 +87,10 @@ protected:
 	/** Legs, body, head, arms and stick */
 	UPROPERTY(EditAnywhere, Category="Sitting")
 	TArray<TObjectPtr<UStaticMesh>> SitterMeshes;
+
+	/** Body, head, left and right arm, left and right thigh, left and right shin */
+	UPROPERTY(EditAnywhere, Category="Walking")
+	TArray<TObjectPtr<UStaticMesh>> WalkerMeshes;
 
 	/** Move Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
@@ -131,6 +139,26 @@ protected:
 	void UpdateSitting(float DeltaSeconds);
 
 	void UpdateBreath(float DeltaSeconds);
+
+	/** Poses the body on foot: heavy steps, arms hanging, the head lifting to the sky when standing still. */
+	void UpdateWalker(float DeltaSeconds);
+
+	/** V switches between looking through the eyes and from behind. */
+	void ToggleView();
+
+	bool bThirdPerson = false;
+
+	/** How far through the step cycle, in cycles. */
+	float WalkPhase = 0.f;
+
+	float StillTime = 0.f;
+
+	float HeadPitch = 0.f;
+
+	float HeadYaw = 0.f;
+
+	/** From 0 walking to 1 running, eased. */
+	float Jog = 0.f;
 
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> Panting;

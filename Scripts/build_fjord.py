@@ -900,7 +900,9 @@ def build_camp(wood, sounds):
 
     figure = [shape('Sitter' + part) for part in ('Legs', 'Body', 'Head', 'Arms', 'Stick', 'Paddle')]
     path = '/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter'
-    unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C')).set_editor_property('sitter_meshes', figure)
+    character = unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C'))
+    character.set_editor_property('sitter_meshes', figure)
+    character.set_editor_property('walker_meshes', [shape('Walker' + part) for part in ('Body', 'Head', 'ArmL', 'ArmR', 'ThighL', 'ThighR', 'ShinL', 'ShinR')])
     assets.save_asset(path, only_if_is_dirty=False)
 
     put('Campfire', shape('Campfire'), fire).static_mesh_component.set_collision_profile_name('BlockAll')

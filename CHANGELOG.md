@@ -2,6 +2,11 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.19.0 (2026-12-26)
+
+- You have a body: the same person who sits by the fire walks with slow, heavy steps, runs with the arms swinging, and lifts their head to the sky after standing still for a few seconds
+- Press V to switch between looking through your eyes and looking from behind
+
 ## v0.18.0 (2026-12-26)
 
 - Sit at the PC in the cabin with E: its screen shows tonight's sky in a few lines, the time, how the aurora is doing, the Moon's phase and whether it is up, and the weather

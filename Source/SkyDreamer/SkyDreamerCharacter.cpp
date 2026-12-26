@@ -82,6 +82,16 @@ ASkyDreamerCharacter::ASkyDreamerCharacter()
 		Sitter.Add(Part);
 	}
 
+	for (const TCHAR* Name : { TEXT("WalkerBody"), TEXT("WalkerHead"), TEXT("WalkerArmL"), TEXT("WalkerArmR"), TEXT("WalkerThighL"), TEXT("WalkerThighR"), TEXT("WalkerShinL"), TEXT("WalkerShinR") })
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(RootComponent);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetOwnerNoSee(true);
+		Part->bCastHiddenShadow = true;
+		Walker.Add(Part);
+	}
+
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character) 
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
 }
@@ -95,10 +105,15 @@ void ASkyDreamerCharacter::BeginPlay()
 	CameraBoom->SocketOffset = FVector::ZeroVector;
 	CameraBoom->TargetOffset = FVector(0.f, 0.f, 72.f);
 	CameraBoom->bDoCollisionTest = false;
-	GetMesh()->SetOwnerNoSee(true);
-	GetMesh()->bCastHiddenShadow = true;
+	// The template's robot stays hidden, shadow and all: the walker takes its place.
+	GetMesh()->SetVisibility(false);
+	GetMesh()->bCastHiddenShadow = false;
 	GetMesh()->MarkRenderStateDirty();
 	GetCharacterMovement()->BrakingDecelerationFlying = 120.f;
+	for (int32 i = 0; i < FMath::Min(Walker.Num(), WalkerMeshes.Num()); ++i)
+	{
+		Walker[i]->SetStaticMesh(WalkerMeshes[i]);
+	}
 
 	for (int32 i = 0; i < FMath::Min(Sitter.Num(), SitterMeshes.Num()); ++i)
 	{
@@ -215,8 +230,6 @@ void ASkyDreamerCharacter::SitOn(ASkyDreamerSeat* Chosen)
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("-SitTime="), SitTime);
 #endif
-	GetMesh()->bCastHiddenShadow = false;
-	GetMesh()->MarkRenderStateDirty();
 	UE_LOG(LogSkyDreamer, Display, TEXT("Sat down on %s"), *Seat->GetName());
 }
 
@@ -233,8 +246,6 @@ void ASkyDreamerCharacter::StandUp()
 	SetActorLocation(StoodAt);
 	SetActorEnableCollision(true);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-	GetMesh()->bCastHiddenShadow = true;
-	GetMesh()->MarkRenderStateDirty();
 }
 
 // Rises from 0 to 1 and back, once in every period.
@@ -305,6 +316,80 @@ void ASkyDreamerCharacter::PoseSitter()
 	}
 }
 
+void ASkyDreamerCharacter::ToggleView()
+{
+	bThirdPerson = !bThirdPerson;
+	for (UStaticMeshComponent* Part : Walker)
+	{
+		Part->SetOwnerNoSee(!bThirdPerson);
+	}
+}
+
+void ASkyDreamerCharacter::UpdateWalker(float DeltaSeconds)
+{
+	for (UStaticMeshComponent* Part : Walker)
+	{
+		Part->SetHiddenInGame(Seat != nullptr);
+	}
+	if (Seat || Walker.Num() < 8)
+	{
+		StillTime = 0.f;
+		return;
+	}
+	const auto Turn = [](const FVector& Joint, const FRotator& Rotation)
+	{
+		return FTransform(-Joint) * FTransform(Rotation, Joint);
+	};
+	const float Speed = GetVelocity().Size2D();
+	const bool bAir = GetCharacterMovement()->IsFalling() && !bSwimming;
+	const float Moving = FMath::Clamp(Speed / 60.f, 0.f, 1.f);
+	Jog = FMath::FInterpTo(Jog, FMath::SmoothStep(WalkSpeed + 40.f, RunSpeed - 40.f, Speed), DeltaSeconds, 4.f);
+	// One cycle is two steps: long and slow walking, longer running.
+	WalkPhase += DeltaSeconds * Speed / FMath::Lerp(150.f, 230.f, Jog);
+	StillTime = Speed < 10.f ? StillTime + DeltaSeconds : 0.f;
+	const float Cycle = WalkPhase * UE_TWO_PI;
+	const float Breath = FMath::Sin(GetWorld()->GetTimeSeconds() * FMath::Lerp(1.35f, 2.6f, Effort));
+
+	// Standing a while, the head lifts slowly to the sky; walking, it hangs low, still following the view a little.
+	const FRotator View = GetControlRotation();
+	const float ViewPitch = FRotator::NormalizeAxis(View.Pitch);
+	const float Sky = FMath::SmoothStep(3.f, 9.f, StillTime);
+	const float WantedPitch = FMath::Lerp(-14.f * Moving + 0.5f * ViewPitch, FMath::Max(32.f, ViewPitch), Sky);
+	HeadPitch = FMath::FInterpTo(HeadPitch, FMath::Clamp(WantedPitch, -40.f, 50.f), DeltaSeconds, Sky > 0.f ? 0.6f : 3.f);
+	HeadYaw = FMath::FInterpTo(HeadYaw, FMath::Clamp(FRotator::NormalizeAxis(View.Yaw - GetActorRotation().Yaw), -70.f, 70.f), DeltaSeconds, 4.f);
+
+	const float Bob = Moving * (FMath::Lerp(2.f, 4.5f, Jog) * FMath::Cos(2.f * Cycle) - 1.f);
+	const float Lean = -FMath::Lerp(5.f, 12.f, Jog) * Moving - 0.6f * Breath + 3.f * Sky;
+	const FTransform Ground(FVector(0.f, 0.f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	const FTransform Hips = FTransform(FVector(0.f, 0.f, Bob)) * Ground;
+	const FTransform Body = Turn(FVector(0.f, 0.f, 92.f), FRotator(Lean, 0.3f * HeadYaw, 2.5f * Moving * FMath::Sin(Cycle))) * Hips;
+	Walker[0]->SetRelativeTransform(Body);
+	Walker[1]->SetRelativeTransform(Turn(FVector(2.f, 0.f, 146.f), FRotator(HeadPitch - Lean, 0.7f * HeadYaw, 0.f)) * Body);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const float Swing = Side == 0 ? 1.f : -1.f;
+		UStaticMeshComponent* Arm = Walker[2 + Side];
+		UStaticMeshComponent* Thigh = Walker[4 + Side];
+		UStaticMeshComponent* Shin = Walker[6 + Side];
+		// The left parts lie at +y in make_camp.py, but the import may mirror them.
+		const auto Y = [](const UStaticMeshComponent* Part, float Y) { return Part->GetStaticMesh() && Part->GetStaticMesh()->GetBounds().Origin.Y < 0.f ? -Y : Y; };
+		const float Stride = Swing * FMath::Sin(Cycle);
+		const float Lift = FMath::Max(0.f, Swing * FMath::Cos(Cycle));
+		float Hip = Moving * FMath::Lerp(20.f, 34.f, Jog) * Stride;
+		float Knee = -Moving * (FMath::Lerp(32.f, 75.f, Jog) * Lift + 4.f);
+		if (bAir)
+		{
+			Hip = 25.f;
+			Knee = -45.f;
+		}
+		const FTransform ThighPose = Turn(FVector(0.f, Y(Thigh, 9.f), 92.f), FRotator(Hip, 0.f, 0.f)) * Hips;
+		Thigh->SetRelativeTransform(ThighPose);
+		Shin->SetRelativeTransform(Turn(FVector(1.f, Y(Shin, 10.f), 50.f), FRotator(Knee, 0.f, 0.f)) * ThighPose);
+		const float ArmSwing = -Stride * Moving * FMath::Lerp(12.f, 32.f, Jog);
+		Arm->SetRelativeTransform(Turn(FVector(0.f, Y(Arm, 21.f), 136.f), FRotator(ArmSwing - 20.f * Jog, 0.f, Y(Arm, 1.f) * -(6.f + 2.f * Jog))) * Body);
+	}
+}
+
 void ASkyDreamerCharacter::UpdateBreath(float DeltaSeconds)
 {
 	const bool bClimbing = !Seat && !bSwimming && GetCharacterMovement()->IsMovingOnGround() && GetVelocity().Z > 25.f;
@@ -364,9 +449,12 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 	}
 
 	const FVector Eyes(0.f, 0.f, 72.f);
+	// Behind the walker the arm pulls in short of walls and trees; through the eyes, and on any seat, it has no length.
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, bThirdPerson && !Seat ? 300.f : 0.f, DeltaSeconds, 8.f);
+	CameraBoom->bDoCollisionTest = bThirdPerson && !Seat;
 	if (!Seat)
 	{
-		CameraBoom->TargetOffset = Eyes;
+		CameraBoom->TargetOffset = bThirdPerson ? FVector(0.f, 0.f, 55.f) : Eyes;
 		FollowCamera->SetRelativeRotation(FRotator::ZeroRotator);
 		SitTilt = 0.f;
 		return;
@@ -446,6 +534,7 @@ void ASkyDreamerCharacter::Tick(float DeltaSeconds)
 
 	UpdateSitting(DeltaSeconds);
 	UpdateBreath(DeltaSeconds);
+	UpdateWalker(DeltaSeconds);
 	if (Seat)
 	{
 		return;
@@ -542,6 +631,7 @@ void ASkyDreamerCharacter::PlayStep(float Volume)
 void ASkyDreamerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASkyDreamerCharacter::UseOrStand);
+	PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &ASkyDreamerCharacter::ToggleView);
 	PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ASkyDreamerCharacter::ZoomIn);
 	PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ASkyDreamerCharacter::ZoomOut);
 
