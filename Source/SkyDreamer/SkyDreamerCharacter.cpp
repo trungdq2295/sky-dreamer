@@ -21,6 +21,7 @@
 #include "SkyDreamer.h"
 #include "Components/AudioComponent.h"
 #include "SkyDreamerCamp.h"
+#include "SkyDreamerAnimal.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -221,6 +222,13 @@ void ASkyDreamerCharacter::SitOn(ASkyDreamerSeat* Chosen)
 
 void ASkyDreamerCharacter::StandUp()
 {
+	if (ASkyDreamerSaddle* Saddle = Cast<ASkyDreamerSaddle>(Seat))
+	{
+		// Off to the left side of the reindeer, wherever it has carried the rider.
+		ASkyDreamerAnimal* Mount = Saddle->Mount();
+		StoodAt = Mount->GetActorLocation() - Mount->GetActorRightVector() * 110.f + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.f);
+		Mount->SetRidden(false);
+	}
 	Seat = nullptr;
 	SetActorLocation(StoodAt);
 	SetActorEnableCollision(true);
@@ -257,6 +265,19 @@ void ASkyDreamerCharacter::PoseSitter()
 	const FTransform Arms = Turn(FVector(38.f, 0.f, 67.f), FRotator(
 		0.3f * Breath + Poke * (1.2f + 2.4f * FMath::Sin(SitTime * 4.2f)), Poke * 2.f * FMath::Sin(SitTime * 2.3f), 0.f));
 
+	if (const ASkyDreamerSaddle* Saddle = Cast<ASkyDreamerSaddle>(Seat))
+	{
+		// Upright on the reindeer's back, swaying with its steps.
+		const float Pace = FMath::Clamp(Saddle->Mount()->GetSpeed() / 400.f, 0.f, 1.f);
+		const FTransform Upright = Turn(FVector(0.f, 0.f, 50.f), FRotator(22.f + 0.6f * Breath + 1.5f * Sigh - 6.f * Pace, 0.f, 0.f));
+		const FTransform Look = Turn(FVector(31.f, 0.f, 97.f), FRotator(-20.f + 0.8f * Breath + 35.f * LookUp, 9.f * FMath::PerlinNoise1D(SitTime * 0.13f + 7.f), 0.f));
+		const FTransform Riding[] = { FTransform::Identity, Upright, Look * Upright, Arms * Upright, Arms, Arms };
+		for (int32 i = 0; i < Sitter.Num(); ++i)
+		{
+			Sitter[i]->SetWorldTransform(Riding[i] * Place);
+		}
+		return;
+	}
 	if (const ASkyDreamerKayak* Kayak = Cast<ASkyDreamerKayak>(Seat))
 	{
 		// Upright in the cockpit, with the paddle dipping one blade and then the other.
@@ -313,6 +334,11 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 		HintText = Nearby->Prompt;
 	}
 	ASkyDreamerKayak* Kayak = Cast<ASkyDreamerKayak>(Seat);
+	ASkyDreamerSaddle* Saddle = Cast<ASkyDreamerSaddle>(Seat);
+	if (Saddle)
+	{
+		HintText = NSLOCTEXT("SkyDreamer", "GetOff", "Get off");
+	}
 	LandingCheck -= DeltaSeconds;
 	if (Kayak && LandingCheck < 0.f)
 	{
@@ -321,7 +347,8 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 		LandingCheck = 0.3f;
 		HintText = NSLOCTEXT("SkyDreamer", "GetOut", "Get out");
 	}
-	HintOpacity = FMath::FInterpConstantTo(HintOpacity, Nearby || (Kayak && bCanLand && SitView >= 1.f) ? 0.8f : 0.f, DeltaSeconds, 3.f);
+	const bool bStill = Saddle && SitView >= 1.f && Saddle->Mount()->GetSpeed() < 10.f;
+	HintOpacity = FMath::FInterpConstantTo(HintOpacity, Nearby || (Kayak && bCanLand && SitView >= 1.f) || bStill ? 0.8f : 0.f, DeltaSeconds, 3.f);
 	if (Hint)
 	{
 		// The text's own colour does not fade its shadow, so the whole hint fades instead.
@@ -332,7 +359,7 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 	{
 		const int32 Index = Sitter.IndexOfByKey(Part);
 		// Legs, arms on the knees, stick and paddle each show only where they belong.
-		const bool bShown = Kayak ? (Index == 1 || Index == 2 || Index == 5) : (Index != 5 && (Index != 4 || Fire));
+		const bool bShown = Kayak ? (Index == 1 || Index == 2 || Index == 5) : Saddle ? Index <= 3 : (Index != 5 && (Index != 4 || Fire));
 		Part->SetVisibility(SitView > 0.25f && bShown);
 	}
 
@@ -345,9 +372,9 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 		return;
 	}
 	SitTime += DeltaSeconds;
-	if (Kayak)
+	if (Kayak || Saddle)
 	{
-		SetActorLocation(Kayak->GetActorLocation() + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+		SetActorLocation(Seat->GetActorLocation() + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
 	}
 	PoseSitter();
 
@@ -569,6 +596,11 @@ void ASkyDreamerCharacter::DoMove(float Right, float Forward)
 		Kayak->Paddle(Forward, Right);
 		return;
 	}
+	if (ASkyDreamerSaddle* Saddle = Cast<ASkyDreamerSaddle>(Seat))
+	{
+		Saddle->Mount()->Ride(Forward, Right, bRunning);
+		return;
+	}
 	if (Seat)
 	{
 		// The key that walked here may still be down.
@@ -617,6 +649,11 @@ void ASkyDreamerCharacter::DoJumpStart()
 {
 	if (Cast<ASkyDreamerKayak>(Seat))
 	{
+		return;
+	}
+	if (ASkyDreamerSaddle* Saddle = Cast<ASkyDreamerSaddle>(Seat))
+	{
+		Saddle->Mount()->Leap();
 		return;
 	}
 	if (Seat)

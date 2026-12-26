@@ -1,4 +1,6 @@
 #include "SkyDreamer.h"
+#include "SkyDreamerAnimal.h"
+#include "EngineUtils.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
@@ -17,6 +19,7 @@
 // Launch with -Tour=<name> to photograph the game from several places and record its sound while walking
 // into Screenshots/<name>, then quit.
 // Add -Only=<text> to visit just the stops with that text in their name.
+// A stop named ride gets on the reindeer nearest to it, its view turned with the reindeer; one named back holds S instead of W, and one named jump leaps for the photo.
 // The packaged app can break in ways the editor does not.
 static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; int32 Scroll = 0; bool bPaddle = false; } GTourStops[] = {
 	{ TEXT("0_start"), FVector::ZeroVector, FRotator::ZeroRotator },
@@ -57,6 +60,11 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("13_summit_back"), FVector(-64180, 100560, 94492), FRotator(-20, 180, 0), true },
 	{ TEXT("14_smoke"), FVector(-41000, -300, 520), FRotator(14, 53, 0) },
 	{ TEXT("14_smoke_near"), FVector(-40500, 300, 520), FRotator(22, 55, 0) },
+	{ TEXT("17_ride_on"), FVector(-34800, 200, 600), FRotator(-12, 0, 0), true },
+	{ TEXT("17_ride_walk"), FVector(-34800, 200, 600), FRotator(-10, 35, 0), true, 0, true },
+	{ TEXT("17_ride_back"), FVector(-34800, 200, 600), FRotator(-8, 60, 0), true, 0, true },
+	{ TEXT("17_ride_jump"), FVector(-34800, 200, 600), FRotator(-6, 90, 0), true, 0, true },
+	{ TEXT("17_ride_side"), FVector(-34800, 200, 600), FRotator(-6, 90, 0), true },
 	{ TEXT("16_valley"), FVector(-75600, 60000, 49000), FRotator(-22, -100, 0) },
 	{ TEXT("16_valley_end"), FVector(-60000, -5000, 1200), FRotator(2, 180, 0) },
 	{ TEXT("15_from_cabin"), FVector(-38500, 400, 520), FRotator(-4, 205, 0) },
@@ -95,6 +103,8 @@ static bool TickTour(float)
 	static double Next = 0;
 	static FString Folder;
 	static bool bStandUp = false;
+	static float RideYaw = 0.f;
+	static double Jump = 0;
 
 	if (Folder.IsEmpty() && !FParse::Value(FCommandLine::Get(), TEXT("-Tour="), Folder))
 	{
@@ -112,12 +122,18 @@ static bool TickTour(float)
 	{
 		Next = Now + 10;
 	}
+	if (Jump > 0 && Now > Jump)
+	{
+		Jump = 0;
+		Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.f));
+		Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0.f));
+	}
 	if (Now < Next)
 	{
 		// Sitting down turns the view to the seat's own.
 		if (Step % 2 == 1 && Step / 2 < int32(UE_ARRAY_COUNT(GTourStops)) && GTourStops[Step / 2].bSit && Now > Next - 3)
 		{
-			Player->SetControlRotation(GTourStops[Step / 2].View);
+			Player->SetControlRotation(GTourStops[Step / 2].View + FRotator(0.f, RideYaw, 0.f));
 		}
 		if (bStandUp && Now > Next - 0.7)
 		{
@@ -199,13 +215,30 @@ static bool TickTour(float)
 		if (Stop > 0)
 		{
 			Player->GetPawn()->TeleportTo(GTourStops[Stop].Location, FRotator::ZeroRotator);
+			RideYaw = 0.f;
+			if (FString(GTourStops[Stop].Name).Contains(TEXT("ride")))
+			{
+				ASkyDreamerSaddle* Nearest = nullptr;
+				for (TActorIterator<ASkyDreamerSaddle> It(World); It; ++It)
+				{
+					if (!Nearest || FVector::Dist2D(It->GetActorLocation(), GTourStops[Stop].Location) < FVector::Dist2D(Nearest->GetActorLocation(), GTourStops[Stop].Location))
+					{
+						Nearest = *It;
+					}
+				}
+				if (Nearest)
+				{
+					RideYaw = Nearest->GetActorRotation().Yaw;
+					Player->GetPawn()->TeleportTo(Nearest->GetActorLocation() + Nearest->GetActorRightVector() * 90.f + FVector(0.f, 0.f, 40.f), FRotator::ZeroRotator);
+				}
+			}
 			if (GTourStops[Stop].bSit)
 			{
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
 				if (GTourStops[Stop].bPaddle)
 				{
-					Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.f));
+					Player->InputKey(FInputKeyEventArgs::CreateSimulated(FString(GTourStops[Stop].Name).Contains(TEXT("back")) ? EKeys::S : EKeys::W, IE_Pressed, 1.f));
 				}
 				for (int32 i = 0; i < FMath::Abs(GTourStops[Stop].Scroll); ++i)
 				{
@@ -217,6 +250,11 @@ static bool TickTour(float)
 			Player->SetControlRotation(GTourStops[Stop].View);
 		}
 		Next = Now + 4;
+		if (FString(GTourStops[Stop].Name).Contains(TEXT("jump")))
+		{
+			// Leaps just before the photo, to catch it in the air.
+			Jump = Now + 3.75;
+		}
 	}
 	else
 	{
@@ -225,7 +263,7 @@ static bool TickTour(float)
 		bStandUp = GTourStops[Stop].bSit;
 		if (GTourStops[Stop].bPaddle)
 		{
-			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(FString(GTourStops[Stop].Name).Contains(TEXT("back")) ? EKeys::S : EKeys::W, IE_Released, 0.f));
 		}
 		Next = Now + 1.5;
 	}
