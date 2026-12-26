@@ -2,6 +2,12 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.16.0 (2026-12-26)
+
+- The map is smaller: the valley behind the cabin now ends in a ring of mountains about 700 m from the cabin, and its flat floor is narrower, so the cabin, the herds and the trail sit closer together
+- The reindeer herds moved into the shorter valley, every 60 to 70 m
+- Huskies lying down now stretch their front legs out ahead instead of sinking into the snow
+
 ## v0.15.0 (2026-12-24)
 
 - 100 animals now live around the fjord: 10 huskies in two packs on the shore in front of the cabin, and 90 reindeer in herds from the shore all the way up the valley, calves among them

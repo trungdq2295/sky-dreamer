@@ -38,7 +38,7 @@ struct FBuild
 const FBuild GReindeer{ { 52, 0, 94 }, { -66, 0, 100 }, { 44, 12, 92 }, { 46, 12, 50 }, { -50, 12, 92 }, { -58, 12, 46 },
 	110.f, 330.f, 850.f, 130.f, 230.f, 420.f, 92.f, 55.f, 6000.f, 58.f, 82.f, 1200.f, 500.f, 0.45f };
 const FBuild GHusky{ { 26, 0, 44 }, { -33, 0, 50 }, { 20, 7, 46 }, { 21, 7, 24 }, { -22, 7, 46 }, { -27, 7, 20 },
-	120.f, 300.f, 750.f, 70.f, 115.f, 200.f, 46.f, 25.f, 2500.f, 28.f, 72.f, 300.f, 0.f, 0.25f };
+	120.f, 300.f, 750.f, 70.f, 115.f, 200.f, 46.f, 25.f, 2500.f, 26.f, 72.f, 300.f, 0.f, 0.25f };
 
 // Where in the cycle each leg (front left, front right, hind left, hind right) touches down, and the share of the cycle it stays down.
 struct FGait
@@ -569,8 +569,8 @@ void ASkyDreamerAnimal::Pose()
 			const float Scrape = FMath::Sin(Time * 6.f);
 			Angles = FMath::Lerp(Angles, FVector2D(12.f + 22.f * Scrape, 45.f * (0.5f + 0.5f * FMath::Sin(Time * 6.f + 1.2f))), Paw);
 		}
-		// Lying down, the legs fold under the body.
-		const FVector2D Folded = bFront ? FVector2D(-95.f, 165.f) : FVector2D(80.f, -150.f);
+		// Lying down, the legs fold under the body; a husky stretches its front legs out ahead instead, paws on the snow.
+		const FVector2D Folded = bFront ? (bReindeer ? FVector2D(-95.f, 165.f) : FVector2D(64.f, 0.f)) : (bReindeer ? FVector2D(80.f, -150.f) : FVector2D(100.f, -230.f));
 		Angles = FMath::Lerp(Angles, Folded, FMath::SmoothStep(0.f, 1.f, Lie));
 		const float Bend = bFront ? -Angles.Y : Angles.Y * 0.7f;
 		const FTransform UpperPose = Turn(Hip, FRotator(Angles.X, 0.f, 0.f)) * Body;

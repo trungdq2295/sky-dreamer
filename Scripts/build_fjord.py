@@ -601,12 +601,11 @@ def planks(name, color, axis, spacing):
     return finish(m, base_color=color_node, roughness=constant(m, 0.8))
 
 
-# Herds as kind, home in metres and how many: two packs of huskies and a herd of reindeer on the shore in front of where you start, more all the way up the valley.
+# Herds as kind, home in metres and how many: two packs of huskies and a herd of reindeer on the shore in front of where you start, more all the way up the valley to the mountains at its end.
 HERDS = (('Husky', (-368.0, -35.0), 6), ('Husky', (-372.0, 42.0), 4), ('Reindeer', (-348.0, 2.0), 10),
-         ('Reindeer', (-540.0, -120.0), 10), ('Reindeer', (-620.0, 20.0), 9),
-         ('Reindeer', (-700.0, -130.0), 7), ('Reindeer', (-800.0, -40.0), 8), ('Reindeer', (-900.0, 40.0), 6),
-         ('Reindeer', (-1000.0, -120.0), 10), ('Reindeer', (-1100.0, 10.0), 7), ('Reindeer', (-1250.0, -90.0), 8),
-         ('Reindeer', (-1400.0, 0.0), 7), ('Reindeer', (-1550.0, -80.0), 8))
+         ('Reindeer', (-460.0, -120.0), 9), ('Reindeer', (-540.0, -30.0), 9), ('Reindeer', (-600.0, -160.0), 8),
+         ('Reindeer', (-660.0, -60.0), 8), ('Reindeer', (-730.0, -150.0), 8), ('Reindeer', (-790.0, -20.0), 8),
+         ('Reindeer', (-850.0, -120.0), 8), ('Reindeer', (-910.0, -40.0), 7), ('Reindeer', (-960.0, -60.0), 7))
 ANIMAL_PARTS = ('Body', 'Head', 'Tail', 'FrontLUpper', 'FrontLLower', 'FrontRUpper', 'FrontRLower', 'HindLUpper', 'HindLLower', 'HindRUpper', 'HindRLower')
 
 
