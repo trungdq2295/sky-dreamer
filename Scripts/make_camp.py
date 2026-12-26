@@ -187,7 +187,7 @@ def boots(p):
     return np.maximum(join(3, *parts), -p[..., 2])
 
 
-def figure():
+def head_parts():
     face = lambda p: join(1.6, ellipsoid(p, (8, 0, 112.5), (8.6, 7.4, 10)), ellipsoid(p, (16.6, 0, 111.4), (1.9, 1.5, 2)), *[
         ellipsoid(p, (14.3, s * 3.6, 110.3), (2.2, 2.6, 2.0)) for s in (-1, 1)])
     # Heavy eyelids, and brows that rise in the middle.
@@ -197,6 +197,11 @@ def figure():
     head = {'Parka': surface(hood, (-20, -20, 90), (24, 20, 136), 1.3), 'Fur': surface(fur, (4, -20, 94), (24, 20, 136), 0.9),
             'Scarf': surface(scarf, (-14, -20, 92), (24, 20, 114), 1.1), 'Skin': surface(face, (-3, -10, 100), (21, 10, 125), 0.7),
             'Eyes': surface(eyes, (13, -7, 111), (19, 7, 118), 0.25), 'Hat': surface(hat, (-5, -12, 114), (20, 12, 128), 0.7)}
+    return head
+
+
+def figure():
+    head = head_parts()
     ember = lambda p: capsule(crooked(p), (169, 0, 28.6), (174.6, 0, 26.8), 2.0, 1.6)[0] + 0.8 * noise(p, 2) + 2.2 * np.maximum(0, 170 - p[..., 0])
     return {
         'SitterLegs': {'Trousers': surface(legs, (-14, -34, 2), (56, 34, 70), 1.5), 'Boots': surface(boots, (30, -38, -3), (66, 38, 38), 1.3)},
@@ -207,6 +212,50 @@ def figure():
                          'Parka': surface(lambda p: paddling(p)[1] + 0.7 * noise(p, 6), (16, -36, 28), (54, 36, 54), 1.2),
                          'Mittens': surface(lambda p: np.min([ellipsoid(p, (48, s * 26, 44), (5, 5.5, 5)) for s in (-1, 1)], 0), (40, -34, 36), (56, 34, 52), 0.7)},
         'SitterStick': {'Wood': surface(stick, (40, -6, 20), (180, 14, 74), 0.7), 'Ember': surface(ember, (166, -8, 19), (180, 5, 34), 0.5)}}
+
+
+# The same person standing, arms hanging, mittens at the sides. SkyDreamerCharacter.cpp swings the legs at the hips and knees,
+# the arms at the shoulders and the head at the neck; each leg and arm is its own mesh, the left one at +y.
+WALKER_JOINTS = dict(hip=(0, 9, 92), knee=(1, 10, 50), shoulder=(0, 21, 136), neck=(2, 0, 146))
+
+
+def walker():
+    def body(p):
+        q = p * V(1, 0.8, 1)
+        lower, t = capsule(q, (0, 0, 72), (0, 0, 118), 19.5, 17.5)
+        upper, u = capsule(q, (0, 0, 118), (1, 0, 134), 17, 14.5)
+        shoulders, _ = capsule(p, (0, -15, 136), (0, 15, 136), 10, 10)
+        collar, _ = capsule(p, (1, 0, 137), (3, 0, 144), 11, 10)
+        coat = join(5, puffy(lower, t, 4), puffy(upper, u, 2), shoulders, collar)
+        return np.maximum(coat + 0.9 * noise(p, 7), 66 - p[..., 2])
+
+    def arm(s):
+        def shape(p):
+            upper, t = capsule(p, (0, s * 21, 136), (1, s * 28, 111), 8.4, 7.4)
+            lower, u = capsule(p, (1, s * 28, 111), (3, s * 30, 88), 7.2, 6.2)
+            return join(2, puffy(upper, t, 3), puffy(lower, u, 2)) + 0.7 * noise(p, 6)
+        return shape
+
+    def thigh(s):
+        return lambda p: capsule(p, (0, s * 9, 96), (1, s * 10, 50), 10.5, 8.2)[0] + 1.5 * noise(p, 6)
+
+    def shin(s):
+        return lambda p: capsule(p, (1, s * 10, 50), (0, s * 10, 16), 8.2, 6.8)[0] + 1.5 * noise(p, 6)
+
+    def boot(s):
+        return lambda p: np.maximum(join(3, capsule(p, (0, s * 10, 6), (0, s * 10, 19), 7.6, 8.4)[0],
+                                        capsule(p, (1, s * 10, 6), (14, s * 11, 5), 7, 5.8)[0]), -p[..., 2])
+
+    parts = {'WalkerBody': {'Parka': surface(body, (-26, -36, 64), (28, 36, 152), 1.3)},
+             'WalkerHead': {name: (points + V(1, 0, 42), normals, faces) for name, (points, normals, faces) in head_parts().items()}}
+    for side, s in (('L', 1), ('R', -1)):
+        mitten = lambda p, s=s: join(1.2, ellipsoid(p, (3.5, s * 30.5, 80), (4.4, 3.6, 6.2)), capsule(p, (7, s * 29, 84), (8, s * 28.5, 80), 1.7, 1.5)[0])
+        parts['WalkerArm' + side] = {'Parka': surface(arm(s), (-12, min(s * 2, s * 40), 84), (22, max(s * 2, s * 40), 148), 1.2),
+                                     'Mittens': surface(mitten, (-3, min(s * 22, s * 37), 70), (13, max(s * 22, s * 37), 92), 0.7)}
+        parts['WalkerThigh' + side] = {'Trousers': surface(thigh(s), (-14, s * 9 - 14, 38), (16, s * 9 + 14, 110), 1.4)}
+        parts['WalkerShin' + side] = {'Trousers': surface(shin(s), (-12, s * 10 - 12, 8), (14, s * 10 + 12, 62), 1.4),
+                                     'Boots': surface(boot(s), (-10, s * 10 - 11, -2), (24, s * 10 + 12, 30), 1.2)}
+    return parts
 
 
 # In the kayak the sitter leans back 25 degrees at the hips and sinks 44 cm, so the elbows come to the front of the chest.
@@ -329,7 +378,7 @@ def kettle():
 
 
 if __name__ == '__main__':
-    for name, parts in dict(**figure(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), CabinChair=cabin_chair(), Boulder=boulder(), Cairn=cairn(), Stove=stove(), Kettle=kettle()).items():
+    for name, parts in dict(**figure(), **walker(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), CabinChair=cabin_chair(), Boulder=boulder(), Cairn=cairn(), Stove=stove(), Kettle=kettle()).items():
         save(f'{sys.argv[1]}/{name}.obj', parts)
     # Sparks are 1 cm squares, 2 cm apart, that sparks.hlsl moves and sizes.
     with open(f'{sys.argv[1]}/Sparks.obj', 'w') as f:

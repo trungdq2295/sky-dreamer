@@ -19,7 +19,8 @@
 // Launch with -Tour=<name> to photograph the game from several places and record its sound while walking
 // into Screenshots/<name>, then quit.
 // Add -Only=<text> to visit just the stops with that text in their name.
-// A stop named ride gets on the reindeer nearest to it, its view turned with the reindeer; one named back holds S instead of W, and one named jump leaps for the photo.
+// A stop named ride gets on the reindeer nearest to it, its view turned with the reindeer. A moving stop holds the key HeldKey
+// gives, and Shift too when named run; one named jump leaps for the photo, and one named 3rd looks from behind.
 // The packaged app can break in ways the editor does not.
 static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; int32 Scroll = 0; bool bPaddle = false; } GTourStops[] = {
 	{ TEXT("0_start"), FVector::ZeroVector, FRotator::ZeroRotator },
@@ -63,6 +64,12 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("13_summit_back"), FVector(-64180, 100560, 94492), FRotator(-20, 180, 0), true },
 	{ TEXT("14_smoke"), FVector(-41000, -300, 520), FRotator(14, 53, 0) },
 	{ TEXT("14_smoke_near"), FVector(-40500, 300, 520), FRotator(22, 55, 0) },
+	{ TEXT("18_walk_3rd"), FVector(-38000, -1500, 480), FRotator(-10, 200, 0), false, 0, true },
+	{ TEXT("18_walk_3rd_strafe"), FVector(-38000, -1500, 480), FRotator(-8, 200, 0), false, 0, true },
+	{ TEXT("18_run_3rd_strafe"), FVector(-38000, -1500, 480), FRotator(-8, 200, 0), false, 0, true },
+	{ TEXT("18_stand_3rd"), FVector(-38000, -1500, 480), FRotator(-10, 200, 0) },
+	{ TEXT("18_stand_3rd_side"), FVector(-38000, -1500, 480), FRotator(-5, 110, 0) },
+	{ TEXT("18_stand_3rd_front"), FVector(-38000, -1500, 480), FRotator(-5, 160, 0) },
 	{ TEXT("17_ride_on"), FVector(-34800, 200, 600), FRotator(-12, 0, 0), true },
 	{ TEXT("17_ride_walk"), FVector(-34800, 200, 600), FRotator(-10, 35, 0), true, 0, true },
 	{ TEXT("17_ride_back"), FVector(-34800, 200, 600), FRotator(-8, 60, 0), true, 0, true },
@@ -100,6 +107,13 @@ static const struct FTourWalk { const TCHAR* Name; FVector Location; bool bRun; 
 	{ TEXT("off_pier"), FVector(-24800, 0, 220), true },
 };
 
+// The key a moving stop holds down: S for one named back, D for one named strafe, W otherwise.
+static FKey HeldKey(const TCHAR* Name)
+{
+	const FString Stop(Name);
+	return Stop.Contains(TEXT("back")) ? EKeys::S : Stop.Contains(TEXT("strafe")) ? EKeys::D : EKeys::W;
+}
+
 static bool TickTour(float)
 {
 	static int32 Step = 0;
@@ -107,6 +121,7 @@ static bool TickTour(float)
 	static FString Folder;
 	static bool bStandUp = false;
 	static float RideYaw = 0.f;
+	static bool bBehind = false;
 	static double Jump = 0;
 
 	if (Folder.IsEmpty() && !FParse::Value(FCommandLine::Get(), TEXT("-Tour="), Folder))
@@ -131,6 +146,16 @@ static bool TickTour(float)
 		Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.f));
 		Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0.f));
 	}
+	const auto Behind = [&](const TCHAR* Name)
+	{
+		const bool bWanted = FString(Name).Contains(TEXT("3rd"));
+		if (bWanted != bBehind)
+		{
+			bBehind = bWanted;
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::V, IE_Pressed, 1.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::V, IE_Released, 0.f));
+		}
+	};
 	if (Now < Next)
 	{
 		// Sitting down turns the view to the seat's own.
@@ -192,6 +217,7 @@ static bool TickTour(float)
 				UE_LOG(LogSkyDreamer, Display, TEXT("Tour paused=%d"), World->IsPaused());
 			}
 			Player->GetPawn()->TeleportTo(GTourWalks[Walk].Location, FRotator::ZeroRotator);
+			Behind(GTourWalks[Walk].Name);
 			Player->SetControlRotation(FRotator(0, GTourWalks[Walk].Yaw, 0));
 			if (GTourWalks[Walk].bRun)
 			{
@@ -218,6 +244,7 @@ static bool TickTour(float)
 		if (Stop > 0)
 		{
 			Player->GetPawn()->TeleportTo(GTourStops[Stop].Location, FRotator::ZeroRotator);
+			Behind(GTourStops[Stop].Name);
 			RideYaw = 0.f;
 			if (FString(GTourStops[Stop].Name).Contains(TEXT("ride")))
 			{
@@ -239,10 +266,6 @@ static bool TickTour(float)
 			{
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
 				Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
-				if (GTourStops[Stop].bPaddle)
-				{
-					Player->InputKey(FInputKeyEventArgs::CreateSimulated(FString(GTourStops[Stop].Name).Contains(TEXT("back")) ? EKeys::S : EKeys::W, IE_Pressed, 1.f));
-				}
 				for (int32 i = 0; i < FMath::Abs(GTourStops[Stop].Scroll); ++i)
 				{
 					const FKey Wheel = GTourStops[Stop].Scroll > 0 ? EKeys::MouseScrollUp : EKeys::MouseScrollDown;
@@ -251,8 +274,17 @@ static bool TickTour(float)
 				}
 			}
 			Player->SetControlRotation(GTourStops[Stop].View);
+			if (GTourStops[Stop].bPaddle)
+			{
+				Player->InputKey(FInputKeyEventArgs::CreateSimulated(HeldKey(GTourStops[Stop].Name), IE_Pressed, 1.f));
+				if (FString(GTourStops[Stop].Name).Contains(TEXT("run")))
+				{
+					Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Pressed, 1.f));
+				}
+			}
 		}
-		Next = Now + 4;
+		// Standing a while, the walker looks up to the sky.
+		Next = Now + (FString(GTourStops[Stop].Name).Contains(TEXT("stand")) ? 12 : 4);
 		if (FString(GTourStops[Stop].Name).Contains(TEXT("jump")))
 		{
 			// Leaps just before the photo, to catch it in the air.
@@ -266,7 +298,8 @@ static bool TickTour(float)
 		bStandUp = GTourStops[Stop].bSit;
 		if (GTourStops[Stop].bPaddle)
 		{
-			Player->InputKey(FInputKeyEventArgs::CreateSimulated(FString(GTourStops[Stop].Name).Contains(TEXT("back")) ? EKeys::S : EKeys::W, IE_Released, 0.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(HeldKey(GTourStops[Stop].Name), IE_Released, 0.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Released, 0.f));
 		}
 		Next = Now + 1.5;
 	}
