@@ -2,14 +2,30 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "SkyDreamerCamp.h"
 #include "SkyDreamerAnimal.generated.h"
 
+class ASkyDreamerAnimal;
 class USoundAttenuation;
 class USoundBase;
 class UStaticMeshComponent;
 
 UENUM()
 enum class ESkyDreamerAnimalKind : uint8 { Reindeer, Husky };
+
+/** The back of a grown reindeer, to ride: E gets on, W goes, A and D turn, Shift runs. */
+UCLASS(NotPlaceable)
+class ASkyDreamerSaddle : public ASkyDreamerSeat
+{
+	GENERATED_BODY()
+
+public:
+	ASkyDreamerSaddle();
+
+	virtual void Interact(ASkyDreamerCharacter* Player) override;
+
+	ASkyDreamerAnimal* Mount() const;
+};
 
 /**
  * A reindeer or a husky living its own life near its home: walking, grazing, pawing the snow, lying down, running.
@@ -45,6 +61,17 @@ public:
 	UPROPERTY(EditAnywhere, Category="Animal")
 	TArray<TObjectPtr<USoundBase>> Calls;
 
+	/** Steering while ridden: forward and back from -1 to 1, turning from -1 to 1. */
+	void Ride(float Forward, float Turn, bool bFast);
+
+	void SetRidden(bool bNow);
+
+	/** A jump into the air, carrying on the way it goes. */
+	void Leap();
+
+	/** Ground speed in cm/s, whichever way it goes. */
+	float GetSpeed() const { return FMath::Abs(Speed); }
+
 private:
 	enum class EMode : uint8 { Stand, Walk, Graze, Dig, Rest, Run, Flee, Chase };
 
@@ -63,6 +90,19 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> Hearing;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ASkyDreamerSaddle> Saddle;
+
+	bool bRidden = false;
+	float RideForward = 0.f;
+	float RideTurn = 0.f;
+	bool bRideFast = false;
+	/** Seconds since the rider last steered: the keys send nothing once let go. */
+	float RideAge = 0.f;
+	/** Seconds into a jump, or below 0 on the ground. */
+	float Hop = -1.f;
+	float Lift = 0.f;
 
 	/** The husky this one chases, or that chases it. */
 	TWeakObjectPtr<ASkyDreamerAnimal> Playmate;

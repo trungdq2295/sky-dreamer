@@ -59,6 +59,8 @@ float StrideAt(const FBuild& Build, float Speed)
 	return FMath::Lerp(FMath::Lerp(Build.WalkStride, Build.TrotStride, Trotting(Build, Speed)), Build.RunStride, Running(Build, Speed));
 }
 
+const float GLeapTime = 0.7f;
+
 FTransform Turn(const FVector& Joint, const FRotator& Rotation)
 {
 	return FTransform(-Joint) * FTransform(Rotation, Joint);
@@ -118,7 +120,19 @@ void ASkyDreamerAnimal::BeginPlay()
 	NextCall = FMath::FRandRange(10.f, 40.f);
 	for (TActorIterator<ASkyDreamerInteractable> It(GetWorld()); It; ++It)
 	{
-		Busy.Add(It->GetActorLocation());
+		if (!It->IsA<ASkyDreamerSaddle>())
+		{
+			Busy.Add(It->GetActorLocation());
+		}
+	}
+	// Calves are too small to carry anyone.
+	if (Kind == ESkyDreamerAnimalKind::Reindeer && GetActorScale3D().X > 0.85f && Parts.Num())
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.Owner = this;
+		Saddle = GetWorld()->SpawnActor<ASkyDreamerSaddle>(GetActorLocation(), GetActorRotation(), Spawn);
+		Saddle->AttachToComponent(Parts[0], FAttachmentTransformRules::KeepRelativeTransform);
+		Saddle->SetActorRelativeTransform(FTransform(FVector(12.f, 0.f, 69.f)));
 	}
 	Hearing = NewObject<USoundAttenuation>(this);
 	Hearing->Attenuation.bAttenuate = true;
@@ -179,9 +193,70 @@ void ASkyDreamerAnimal::Tick(float DeltaSeconds)
 		Pose();
 		return;
 	}
-	Behave(DeltaSeconds, Seen);
+	if (bRidden)
+	{
+		const FBuild& Build = GReindeer;
+		RideAge += DeltaSeconds;
+		if (RideAge > 0.15f)
+		{
+			RideForward = RideTurn = 0.f;
+		}
+		Yaw += RideTurn * FMath::Lerp(70.f, 40.f, FMath::Clamp(Speed / Build.Run, 0.f, 1.f)) * DeltaSeconds;
+		// S backs it up slowly, without turning round.
+		const float Pace = RideForward > 0.f ? (bRideFast ? Build.Run * 0.85f : Build.Walk * 1.4f) : RideForward < 0.f ? -Build.Walk * 0.6f : 0.f;
+		Go(Pace != 0.f ? EMode::Walk : EMode::Stand, GetActorLocation() + FRotator(0.f, Yaw, 0.f).Vector() * 1000.f, Pace, 1.f);
+	}
+	else
+	{
+		Behave(DeltaSeconds, Seen);
+	}
 	Move(DeltaSeconds);
 	Pose();
+}
+
+void ASkyDreamerAnimal::Ride(float Forward, float Turn, bool bFast)
+{
+	RideForward = Forward;
+	RideTurn = Turn;
+	bRideFast = bFast;
+	RideAge = 0.f;
+}
+
+void ASkyDreamerAnimal::Leap()
+{
+	if (Hop < 0.f && Lie < 0.05f)
+	{
+		Hop = 0.f;
+	}
+}
+
+void ASkyDreamerAnimal::SetRidden(bool bNow)
+{
+	bRidden = bNow;
+	RideForward = RideTurn = 0.f;
+	Playmate = nullptr;
+	if (!bNow)
+	{
+		Home = GetActorLocation();
+		Go(EMode::Stand, GetActorLocation(), 0.f, FMath::FRandRange(3.f, 6.f));
+	}
+}
+
+ASkyDreamerSaddle::ASkyDreamerSaddle()
+{
+	Prompt = NSLOCTEXT("SkyDreamer", "Ride", "Ride the reindeer");
+	Range = 170.f;
+}
+
+void ASkyDreamerSaddle::Interact(ASkyDreamerCharacter* Player)
+{
+	Super::Interact(Player);
+	Mount()->SetRidden(true);
+}
+
+ASkyDreamerAnimal* ASkyDreamerSaddle::Mount() const
+{
+	return Cast<ASkyDreamerAnimal>(GetOwner());
 }
 
 ASkyDreamerAnimal* ASkyDreamerAnimal::Partner() const
@@ -213,6 +288,17 @@ bool ASkyDreamerAnimal::CanStand(const FVector& Spot, FVector* Ground) const
 			if (Hit.ImpactPoint.Z < 60.f || Hit.ImpactNormal.Z < 0.9f || ASkyDreamerDoor::IsIndoors(GetWorld(), Hit.ImpactPoint))
 			{
 				return false;
+			}
+			// Ridden, it goes wherever the rider steers it, short of walking into something.
+			if (bRidden)
+			{
+				FHitResult Block;
+				FCollisionQueryParams Query(NAME_None, false, this);
+				Query.AddIgnoredActor(UGameplayStatics::GetPlayerPawn(this, 0));
+				Query.AddIgnoredActor(Saddle);
+				const FVector Chest = GetActorLocation() + FVector(0.f, 0.f, 100.f);
+				const FVector Ahead = Hit.ImpactPoint + (Hit.ImpactPoint - GetActorLocation()).GetSafeNormal2D() * 80.f + FVector(0.f, 0.f, 100.f);
+				return !GetWorld()->SweepSingleByChannel(Block, Chest, Ahead, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(35.f), Query);
 			}
 			for (const FVector& Place : Busy)
 			{
@@ -470,6 +556,7 @@ void ASkyDreamerAnimal::Move(float DeltaSeconds)
 	Paw = FMath::FInterpTo(Paw, Mode == EMode::Dig ? 1.f : 0.f, DeltaSeconds, 3.f);
 
 	FVector Location = GetActorLocation();
+	Location.Z -= Lift;
 	float Wanted = bMoving && Lie < 0.05f ? WantedSpeed : 0.f;
 	if (bMoving)
 	{
@@ -484,13 +571,16 @@ void ASkyDreamerAnimal::Move(float DeltaSeconds)
 	const FVector Forward = FRotator(0.f, Yaw, 0.f).Vector();
 	FVector Next = Location + Forward * Speed * DeltaSeconds;
 	FVector Ground;
-	if (Speed > 1.f && !CanStand(Next, &Ground))
+	if (FMath::Abs(Speed) > 1.f && !CanStand(Next, &Ground))
 	{
 		Speed = 0.f;
-		Go(EMode::Stand, Location, 0.f, FMath::FRandRange(1.f, 3.f));
+		if (!bRidden)
+		{
+			Go(EMode::Stand, Location, 0.f, FMath::FRandRange(1.f, 3.f));
+		}
 		Next = Location;
 	}
-	if (Speed > 1.f || DeltaSeconds == 0.f)
+	if (FMath::Abs(Speed) > 1.f || DeltaSeconds == 0.f)
 	{
 		FVector Front, Back;
 		const float Reach = Build.Reach * GetActorScale3D().X;
@@ -500,21 +590,36 @@ void ASkyDreamerAnimal::Move(float DeltaSeconds)
 		GroundPitch = FMath::RadiansToDegrees(FMath::Atan2(Front.Z - Back.Z, 2.f * Reach));
 		Next.Z = Ground.Z;
 	}
+	if (Hop >= 0.f)
+	{
+		Hop += DeltaSeconds;
+		if (Hop >= GLeapTime)
+		{
+			Hop = -1.f;
+			if (Steps.Num())
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, Steps[FMath::RandRange(0, Steps.Num() - 1)], Next, Build.Loud * 1.6f, 0.8f, 0.f, Hearing);
+			}
+		}
+	}
+	Lift = Hop >= 0.f ? 4.f * 75.f * GetActorScale3D().X * (Hop / GLeapTime) * (1.f - Hop / GLeapTime) : 0.f;
+	Next.Z += Lift;
 	SetActorLocationAndRotation(Next, FRotator(0.f, Yaw, 0.f));
 	// Calves take shorter, quicker steps.
-	Phase += DeltaSeconds * Speed / (StrideAt(Build, Speed) * GetActorScale3D().X);
+	Phase += DeltaSeconds * Speed / (StrideAt(Build, FMath::Abs(Speed)) * GetActorScale3D().X);
 }
 
 void ASkyDreamerAnimal::Pose()
 {
 	const bool bReindeer = Kind == ESkyDreamerAnimalKind::Reindeer;
 	const FBuild& Build = bReindeer ? GReindeer : GHusky;
-	const float Trot = Trotting(Build, Speed);
-	const float Run = Running(Build, Speed);
-	const float Moving = FMath::Clamp(Speed / (Build.Walk * 0.6f), 0.f, 1.f);
+	const float Pace = FMath::Abs(Speed);
+	const float Trot = Trotting(Build, Pace);
+	const float Run = Running(Build, Pace);
+	const float Moving = FMath::Clamp(Pace / (Build.Walk * 0.6f), 0.f, 1.f);
 	const FGait* Gaits[] = { &GWalk, &GTrot, &GGallop };
 	const float Weights[] = { (1.f - Trot) * (1.f - Run), Trot * (1.f - Run), Run };
-	const float Stride = StrideAt(Build, Speed);
+	const float Stride = StrideAt(Build, Pace);
 	const float Cycle = FMath::Frac(Phase);
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
 	const float Heard = Player ? FVector::Dist(Player->GetActorLocation(), GetActorLocation()) : 1e9f;
@@ -568,6 +673,12 @@ void ASkyDreamerAnimal::Pose()
 			// Pawing the snow to get at the lichen underneath.
 			const float Scrape = FMath::Sin(Time * 6.f);
 			Angles = FMath::Lerp(Angles, FVector2D(12.f + 22.f * Scrape, 45.f * (0.5f + 0.5f * FMath::Sin(Time * 6.f + 1.2f))), Paw);
+		}
+		// In the air the legs tuck up, front ones forward and hind ones back.
+		if (Hop >= 0.f)
+		{
+			const float Tuck = FMath::Sin(UE_PI * FMath::Clamp(Hop / GLeapTime, 0.f, 1.f));
+			Angles = FMath::Lerp(Angles, bFront ? FVector2D(35.f, 90.f) : FVector2D(-35.f, -70.f), Tuck);
 		}
 		// Lying down, the legs fold under the body; a husky stretches its front legs out ahead instead, paws on the snow.
 		const FVector2D Folded = bFront ? (bReindeer ? FVector2D(-95.f, 165.f) : FVector2D(64.f, 0.f)) : (bReindeer ? FVector2D(80.f, -150.f) : FVector2D(100.f, -230.f));

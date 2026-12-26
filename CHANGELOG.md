@@ -2,6 +2,11 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.17.0 (2026-12-26)
+
+- Ride a reindeer: walk up to a grown one and press E to get on. W walks, Shift and W gallops, A and D turn, S backs up, Space jumps, and E gets off again
+- A ridden reindeer goes wherever you steer it, stopping only at the water, steep slopes or something in its way
+
 ## v0.16.0 (2026-12-26)
 
 - The map is smaller: the valley behind the cabin now ends in a ring of mountains about 700 m from the cabin, and its flat floor is narrower, so the cabin, the herds and the trail sit closer together
