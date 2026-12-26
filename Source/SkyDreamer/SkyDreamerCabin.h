@@ -7,6 +7,7 @@
 class UBoxComponent;
 class USoundBase;
 class UStaticMeshComponent;
+class UTextRenderComponent;
 
 /** The cabin door: swings open into the room with E, and knows the room behind it. */
 UCLASS()
@@ -48,4 +49,20 @@ protected:
 	bool bOpen = false;
 
 	float Angle = 0.f;
+};
+
+/** The PC screen in the cabin: tonight's sky in a few quiet lines, the time, the aurora, the Moon and the snow. */
+UCLASS()
+class ASkyDreamerScreen : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ASkyDreamerScreen();
+
+	virtual void Tick(float DeltaSeconds) override;
+
+protected:
+	UPROPERTY(VisibleAnywhere, Category="Screen")
+	TObjectPtr<UTextRenderComponent> Text;
 };

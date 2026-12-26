@@ -37,6 +37,15 @@ public:
 	/** How bright clouds are compared to a moonlit night: less once the Moon is down, far more in twilight. */
 	float GetCloudBrightness() const;
 
+	/** The clock of the night, in hours from 0 to 24. */
+	float GetHour() const;
+
+	/** How high the Moon stands, in degrees: below 0 once it has set. */
+	float GetMoonDegreesUp() const;
+
+	/** How far through its month the Moon is: 0 new, 0.5 full. */
+	float GetMoonPhase() const;
+
 	virtual void OnWorldBeginPlay(UWorld& World) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(USkyDreamerSky, STATGROUP_Tickables); }
