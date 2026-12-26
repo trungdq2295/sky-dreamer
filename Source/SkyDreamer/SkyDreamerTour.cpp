@@ -57,6 +57,8 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("13_summit_back"), FVector(-64180, 100560, 94492), FRotator(-20, 180, 0), true },
 	{ TEXT("14_smoke"), FVector(-41000, -300, 520), FRotator(14, 53, 0) },
 	{ TEXT("14_smoke_near"), FVector(-40500, 300, 520), FRotator(22, 55, 0) },
+	{ TEXT("16_valley"), FVector(-75600, 60000, 49000), FRotator(-22, -100, 0) },
+	{ TEXT("16_valley_end"), FVector(-60000, -5000, 1200), FRotator(2, 180, 0) },
 	{ TEXT("15_from_cabin"), FVector(-38500, 400, 520), FRotator(-4, 205, 0) },
 	{ TEXT("15_reindeer"), FVector(-44500, -1200, 700), FRotator(-8, -90, 0) },
 	{ TEXT("15_reindeer_side"), FVector(-42000, -3500, 700), FRotator(-8, 180, 0) },
