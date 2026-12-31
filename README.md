@@ -27,7 +27,8 @@ There are no goals and nothing to win. Walk around, look up, stay as long as you
 | Mouse | Look around |
 | Left Shift | Go faster |
 | Space | Jump |
-| E | Sit down by the fire, on the pier, at the lookout, on the summit, at the cabin window or at the PC, open and close the cabin door, get in and out of the kayak, get on and off a reindeer, chop firewood at the stump, light the campfire and put wood on it, fell a spruce near the cabin, cut it into a log and stack it on the woodpile, and stand up again |
+| E | Sit down by the fire, on the pier, at the lookout, on the summit, at the cabin window or at the PC, open and close the cabin door, get in and out of the kayak, get on and off a reindeer, chop firewood at the stump, light the campfire and put wood on it, fell a spruce near the cabin, cut it into a log and stack it on the woodpile, drill a hole in the ice and fish, pull up a fish and let it go, and stand up again |
+| F | Keep a fish you have pulled up through the ice |
 | W A S D on a reindeer | Walk, turn and back up; hold Left Shift to gallop and press Space to jump |
 | V | Switch between first and third person while walking |
 | Mouse wheel | Zoom in and out while sitting |

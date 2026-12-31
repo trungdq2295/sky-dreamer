@@ -10,6 +10,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -85,6 +86,13 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("20_carry_log_3rd"), FVector(-43460, 2800, 580), FRotator(-15, 0, 0) },
 	{ TEXT("20_stack"), FVector(-38880, 150, 560), FRotator(-35, 80, 0), true },
 	{ TEXT("20_pile"), FVector(-38700, 520, 560), FRotator(-25, 230, 0) },
+	{ TEXT("21_ice"), FVector(-31800, -9000, 300), FRotator(-12, 0, 0) },
+	{ TEXT("21_drill_3rd"), FVector(-28650, -9000, 110), FRotator(-15, 20, 0), true },
+	{ TEXT("21_bite_hint_late"), FVector(-28500, -9000, 96), FRotator(-15, 0, 0) },
+	{ TEXT("21_hold_keep_hint"), FVector(-28500, -9000, 96), FRotator(-10, 30, 0), true },
+	{ TEXT("21_bucket"), FVector(-28500, -9000, 96), FRotator(-40, 60, 0) },
+	{ TEXT("21_release"), FVector(-28500, -9000, 96), FRotator(-10, -30, 0), true },
+	{ TEXT("21_sky"), FVector(-28500, -9000, 96), FRotator(45, 0, 0) },
 	{ TEXT("17_ride_on"), FVector(-34800, 200, 600), FRotator(-12, 0, 0), true },
 	{ TEXT("17_ride_walk"), FVector(-34800, 200, 600), FRotator(-10, 35, 0), true, 0, true },
 	{ TEXT("17_ride_back"), FVector(-34800, 200, 600), FRotator(-8, 60, 0), true, 0, true },
@@ -190,8 +198,10 @@ static bool TickTour(float)
 		if (bStandUp && Now > Next - 0.7)
 		{
 			bStandUp = false;
-			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Pressed, 1.f));
-			Player->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E, IE_Released, 0.f));
+			// One named keep keeps the fish with F instead.
+			const FKey Key = FString(GTourStops[Step / 2 - 1].Name).Contains(TEXT("keep")) ? EKeys::F : EKeys::E;
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+			Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
 		}
 		return true;
 	}
@@ -267,7 +277,11 @@ static bool TickTour(float)
 	{
 		if (Stop > 0)
 		{
-			Player->GetPawn()->TeleportTo(GTourStops[Stop].Location, FRotator::ZeroRotator);
+			// A seated walker teleported would fall, so one already in place stays.
+			if (FVector::Dist(Player->GetPawn()->GetActorLocation(), GTourStops[Stop].Location) > 50.f)
+			{
+				Player->GetPawn()->TeleportTo(GTourStops[Stop].Location, FRotator::ZeroRotator);
+			}
 			Behind(GTourStops[Stop].Name);
 			RideYaw = 0.f;
 			if (FString(GTourStops[Stop].Name).Contains(TEXT("ride")))
@@ -317,7 +331,7 @@ static bool TickTour(float)
 	}
 	else
 	{
-		UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s view %s"), GTourStops[Stop].Name, *Player->GetControlRotation().ToString());
+		UE_LOG(LogSkyDreamer, Display, TEXT("Tour %s view %s at %s camera %s"), GTourStops[Stop].Name, *Player->GetControlRotation().ToString(), *Player->GetPawn()->GetActorLocation().ToString(), *Player->PlayerCameraManager->GetCameraLocation().ToString());
 		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ScreenShotDir(), Folder, FString(GTourStops[Stop].Name) + TEXT(".png")), FString(GTourStops[Stop].Name).Contains(TEXT("hint")), false);
 		bStandUp = GTourStops[Stop].bSit;
 		if (GTourStops[Stop].bPaddle)

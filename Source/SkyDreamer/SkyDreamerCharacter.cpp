@@ -176,6 +176,11 @@ ASkyDreamerInteractable* ASkyDreamerCharacter::FindNearby() const
 
 void ASkyDreamerCharacter::UseOrStand()
 {
+	ASkyDreamerIceHole* IceHole = Cast<ASkyDreamerIceHole>(Seat);
+	if (IceHole && IceHole->Use(false))
+	{
+		return;
+	}
 	if (ASkyDreamerKayak* Kayak = Cast<ASkyDreamerKayak>(Seat))
 	{
 		FVector Landing;
@@ -192,6 +197,14 @@ void ASkyDreamerCharacter::UseOrStand()
 	else if (ASkyDreamerInteractable* Nearby = FindNearby())
 	{
 		Nearby->Interact(this);
+	}
+}
+
+void ASkyDreamerCharacter::KeepFish()
+{
+	if (ASkyDreamerIceHole* IceHole = Cast<ASkyDreamerIceHole>(Seat))
+	{
+		IceHole->Use(true);
 	}
 }
 
@@ -279,8 +292,9 @@ void ASkyDreamerCharacter::PoseSitter()
 		-27.f + 0.8f * Breath + 7.f * Sigh + 52.f * LookUp + 2.5f * FMath::PerlinNoise1D(SitTime * 0.23f),
 		9.f * FMath::PerlinNoise1D(SitTime * 0.13f + 7.f),
 		4.f * FMath::PerlinNoise1D(SitTime * 0.11f + 31.f)));
+	const ASkyDreamerIceHole* IceHole = Cast<ASkyDreamerIceHole>(Seat);
 	const FTransform Arms = Turn(FVector(38.f, 0.f, 67.f), FRotator(
-		0.3f * Breath + Poke * (1.2f + 2.4f * FMath::Sin(SitTime * 4.2f)), Poke * 2.f * FMath::Sin(SitTime * 2.3f), 0.f));
+		(IceHole ? IceHole->GetArmLift() : 0.f) + 0.3f * Breath + Poke * (1.2f + 2.4f * FMath::Sin(SitTime * 4.2f)), Poke * 2.f * FMath::Sin(SitTime * 2.3f), 0.f));
 
 	if (const ASkyDreamerSaddle* Saddle = Cast<ASkyDreamerSaddle>(Seat))
 	{
@@ -463,7 +477,9 @@ void ASkyDreamerCharacter::UpdateSitting(float DeltaSeconds)
 		HintText = NSLOCTEXT("SkyDreamer", "GetOut", "Get out");
 	}
 	const bool bStill = Saddle && SitView >= 1.f && Saddle->Mount()->GetSpeed() < 10.f;
-	HintOpacity = FMath::FInterpConstantTo(HintOpacity, Nearby || (Kayak && bCanLand && SitView >= 1.f) || bStill ? 0.8f : 0.f, DeltaSeconds, 3.f);
+	const ASkyDreamerIceHole* IceHole = Cast<ASkyDreamerIceHole>(Seat);
+	const bool bCalled = IceHole && IceHole->GetCall(HintText);
+	HintOpacity = FMath::FInterpConstantTo(HintOpacity, Nearby || (Kayak && bCanLand && SitView >= 1.f) || bStill || bCalled ? 0.8f : 0.f, DeltaSeconds, bCalled ? 6.f : 3.f);
 	if (Hint)
 	{
 		// The text's own colour does not fade its shadow, so the whole hint fades instead.
@@ -646,7 +662,7 @@ void ASkyDreamerCharacter::PlayStep(float Volume)
 {
 	FFindFloorResult Floor;
 	GetCharacterMovement()->FindFloor(GetCapsuleComponent()->GetComponentLocation(), Floor, false);
-	const bool bWood = Cast<AStaticMeshActor>(Floor.HitResult.GetActor()) != nullptr;
+	const bool bWood = Cast<AStaticMeshActor>(Floor.HitResult.GetActor()) != nullptr && !Floor.HitResult.GetActor()->ActorHasTag(TEXT("Snowy"));
 	const bool bWater = WaterDepth() > 4.f;
 	const TArray<TObjectPtr<USoundBase>>& Steps = bSwimming ? SwimStrokes : bWater ? WaterSteps : bWood ? WoodSteps : SnowSteps;
 	if (Steps.IsEmpty())
@@ -661,6 +677,7 @@ void ASkyDreamerCharacter::PlayStep(float Volume)
 void ASkyDreamerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASkyDreamerCharacter::UseOrStand);
+	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &ASkyDreamerCharacter::KeepFish);
 	PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &ASkyDreamerCharacter::ToggleView);
 	PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ASkyDreamerCharacter::ZoomIn);
 	PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ASkyDreamerCharacter::ZoomOut);

@@ -878,7 +878,9 @@ def build_camp(wood, sounds, fellable):
         ('Hat', (0.05, 0.09, 0.16), 0.95), ('Kayak', (0.30, 0.025, 0.015), 0.35), ('Rim', (0.02, 0.02, 0.022), 0.6),
         ('Paddle', (0.32, 0.2, 0.08), 0.5), ('Iron', (0.015, 0.015, 0.017), 0.6), ('Kettle', (0.02, 0.05, 0.13), 0.3), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95),
         ('ReindeerCoat', (0.17, 0.12, 0.085), 0.95), ('ReindeerPale', (0.55, 0.5, 0.42), 0.95), ('Antler', (0.30, 0.24, 0.16), 0.7),
-        ('Hoof', (0.02, 0.018, 0.016), 0.6), ('Bark', (0.05, 0.035, 0.022), 0.95), ('HuskyGrey', (0.24, 0.24, 0.25), 0.95), ('HuskyWhite', (0.7, 0.7, 0.68), 0.95))}
+        ('Hoof', (0.02, 0.018, 0.016), 0.6), ('StumpBark', (0.05, 0.035, 0.022), 0.95), ('HuskyGrey', (0.24, 0.24, 0.25), 0.95), ('HuskyWhite', (0.7, 0.7, 0.68), 0.95),
+        ('Ice', (0.30, 0.40, 0.48), 0.4), ('Drift', (0.78, 0.80, 0.84), 0.8), ('HoleWater', (0.004, 0.006, 0.009), 0.05), ('Slush', (0.55, 0.6, 0.64), 0.5),
+        ('Tin', (0.30, 0.31, 0.32), 0.45), ('Line', (0.7, 0.7, 0.7), 0.5), ('CharBack', (0.12, 0.13, 0.10), 0.35), ('CharBelly', (0.55, 0.16, 0.05), 0.4))}
     cloth['Wood'] = wood
     cloth['Ember'] = plain('M_Ember', (0.05, 0.02, 0.01), glow=(1.2, 0.22, 0.03))
 
@@ -1014,6 +1016,25 @@ def build_camp(wood, sounds, fellable):
         parts['Stump'].set_relative_scale3d(unreal.Vector(width, width, 0.85))
         parts['Axe'].set_static_mesh(shape('Axe'))
     unreal.log_warning(f'{len(fellable)} spruces can be felled')
+
+    # A frozen bay west of the pier, with a fishing kit in the middle of it.
+    hx, hy, top = -285.0, -90.0, 0.06
+    sheet = shape('IceSheet')
+    body = sheet.get_editor_property('body_setup')
+    body.set_editor_property('collision_trace_flag', unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    assets.save_loaded_asset(sheet, only_if_is_dirty=False)
+    ice = put('IceSheet', sheet, (hx, hy, top))
+    ice.static_mesh_component.set_collision_profile_name('BlockAll')
+    ice.tags = ['Snowy']
+    kit = actors.spawn_actor_from_class(unreal.SkyDreamerIceHole, unreal.Vector(hx, hy, top) * 100, unreal.Rotator(0, 0, 0))
+    kit.set_actor_label('IceHole')
+    parts = {c.get_name(): c for c in kit.get_components_by_class(unreal.StaticMeshComponent)}
+    for name, mesh in (('Stool', 'Stool'), ('Hole', 'IceHole'), ('Auger', 'Auger'), ('Bucket', 'Bucket'), ('Rod', 'Rod'), ('Line', 'Line'), ('Fish', 'Char')):
+        parts[name].set_static_mesh(shape(mesh))
+    parts['Kept'].set_static_mesh(shape('Char'))
+    kit.set_editor_property('drill_sound', sounds['IceDrill'])
+    kit.set_editor_property('plop', sounds['Plop'])
+    kit.set_editor_property('splash', sounds['FishSplash'])
 
 
 def build_aurora():

@@ -482,6 +482,285 @@ void ASkyDreamerSeat::Interact(ASkyDreamerCharacter* Player)
 	Player->SitOn(this);
 }
 
+namespace
+{
+	// The kit faces out over the ice; the hole is drilled under the rod's tip, in front of the stool.
+	const FVector GHoleAt(110.f, 0.f, 0.f);
+	const FVector GElbows(38.f, 0.f, 67.f);
+	const FVector GForearm(24.f, 0.f, -5.f);
+	constexpr float GRodLength = 52.f;
+	constexpr float GDrillSeconds = 6.f;
+	constexpr float GBiteSeconds = 6.f;
+	constexpr float GReelSeconds = 1.4f;
+	constexpr float GDropSeconds = 0.9f;
+	constexpr float GHeldLine = 30.f;
+}
+
+ASkyDreamerIceHole::ASkyDreamerIceHole()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Prompt = NSLOCTEXT("SkyDreamer", "Drill", "Drill a hole");
+	Range = 200.f;
+	const auto Part = [this](const TCHAR* Name)
+	{
+		UStaticMeshComponent* Made = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Made->SetupAttachment(RootComponent);
+		Made->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return Made;
+	};
+	Stool = Part(TEXT("Stool"));
+	Hole = Part(TEXT("Hole"));
+	Auger = Part(TEXT("Auger"));
+	Bucket = Part(TEXT("Bucket"));
+	Rod = Part(TEXT("Rod"));
+	Line = Part(TEXT("Line"));
+	Fish = Part(TEXT("Fish"));
+	Kept = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Kept"));
+	Kept->SetupAttachment(RootComponent);
+	Kept->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Kept->SetMobility(EComponentMobility::Movable);
+	Bucket->SetRelativeLocation(FVector(10.f, 55.f, 0.f));
+	Kept->SetRelativeLocation(FVector(10.f, 55.f, 0.f));
+}
+
+void ASkyDreamerIceHole::BeginPlay()
+{
+	Super::BeginPlay();
+	Hole->SetVisibility(false);
+	Line->SetVisibility(false);
+	Fish->SetVisibility(false);
+	// The drill and the rod lie on the ice beside the stool until they are used.
+	Auger->SetRelativeLocationAndRotation(FVector(-25.f, -60.f, 8.f), FRotator(-90.f, 20.f, 0.f));
+	Rod->SetRelativeLocationAndRotation(FVector(25.f, -35.f, 2.f), FRotator(0.f, 35.f, 0.f));
+}
+
+bool ASkyDreamerIceHole::IsAvailable(const ASkyDreamerCharacter* Player) const
+{
+	return (State == EState::Kit || State == EState::Ready) && !Player->IsCarryingWood() && !Player->IsCarryingLog();
+}
+
+void ASkyDreamerIceHole::Interact(ASkyDreamerCharacter* Player)
+{
+	Fisher = Player;
+	if (State == EState::Kit)
+	{
+		State = EState::Drilling;
+		Clock = 0.f;
+		Player->StartChopping(GetActorTransform().TransformPosition(GHoleAt - FVector(58.f, 0.f, 0.f)), GetActorRotation().Yaw);
+		if (DrillSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, DrillSound, GetActorTransform().TransformPosition(GHoleAt));
+		}
+		return;
+	}
+	Player->SitOn(this);
+	Wait();
+}
+
+void ASkyDreamerIceHole::Wait()
+{
+	State = EState::Waiting;
+	Clock = -FMath::FRandRange(ShortestWait, LongestWait);
+#if !UE_BUILD_SHIPPING
+	float After = 0.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-BiteAfter="), After))
+	{
+		Clock = -After;
+	}
+#endif
+	Rod->SetVisibility(true);
+	Line->SetVisibility(true);
+}
+
+bool ASkyDreamerIceHole::Use(bool bKeep)
+{
+	switch (State)
+	{
+	case EState::Bite:
+		if (!bKeep)
+		{
+			State = EState::Reeling;
+			Clock = 0.f;
+			Fish->SetVisibility(true);
+			if (Splash)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, Splash, GetActorTransform().TransformPosition(GHoleAt), 0.7f);
+			}
+		}
+		return true;
+	case EState::Holding:
+		State = EState::Dropping;
+		Clock = 0.f;
+		DropFrom = Fish->GetRelativeLocation().Z;
+		if (bKeep)
+		{
+			Fish->SetVisibility(false);
+			const int32 Slot = Caught++;
+			Kept->AddInstance(FTransform(FRotator(8.f * FMath::Cos(Slot * 2.1f), Slot * 47.f, 180.f), FVector(5.f * FMath::Cos(Slot * 2.1f), 5.f * FMath::Sin(Slot * 2.1f), 3.f)));
+			UE_LOG(LogSkyDreamer, Display, TEXT("Kept a fish: %d in the bucket"), Caught);
+		}
+		return true;
+	case EState::Reeling:
+	case EState::Dropping:
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool ASkyDreamerIceHole::GetCall(FText& Out) const
+{
+	if (State == EState::Bite)
+	{
+		Out = NSLOCTEXT("SkyDreamer", "PullFish", "Pull up the fish");
+		return true;
+	}
+	if (State == EState::Holding)
+	{
+		Out = NSLOCTEXT("SkyDreamer", "LetGo", "Let it go        F   Keep it");
+		return true;
+	}
+	return false;
+}
+
+void ASkyDreamerIceHole::PoseRod(float Pitch, float Hanging)
+{
+	const FVector Hands = GElbows + FRotator(GetArmLift(), 0.f, 0.f).RotateVector(GForearm);
+	Rod->SetRelativeLocationAndRotation(Hands, FRotator(Pitch, 0.f, 0.f));
+	const FVector Tip = Hands + FRotator(Pitch, 0.f, 0.f).RotateVector(FVector(GRodLength, 0.f, 0.f));
+	Line->SetRelativeLocationAndRotation(Tip, FRotator::ZeroRotator);
+	Line->SetRelativeScale3D(FVector(1.f, 1.f, Hanging / 100.f));
+	Fish->SetRelativeLocation(Tip - FVector(0.f, 0.f, Hanging));
+}
+
+void ASkyDreamerIceHole::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Before = Clock;
+	Clock += DeltaSeconds;
+	if (State == EState::Kit || State == EState::Ready)
+	{
+		Prompt = State == EState::Kit ? NSLOCTEXT("SkyDreamer", "Drill", "Drill a hole")
+			: Caught > 0 ? FText::Format(NSLOCTEXT("SkyDreamer", "FishCount", "Sit and fish ({0} in the bucket)"), Caught)
+			: NSLOCTEXT("SkyDreamer", "Fish", "Sit and fish");
+		return;
+	}
+	if (State == EState::Drilling)
+	{
+		// The drill turns in the hands and sinks into the ice.
+		const float Turns = Clock * 1.1f;
+		if (Fisher)
+		{
+			Fisher->SetChopArms(55.f + 6.f * FMath::Sin(Turns * UE_TWO_PI));
+		}
+		Auger->SetRelativeLocationAndRotation(GHoleAt - FVector(0.f, 0.f, 22.f * FMath::Min(1.f, Clock / GDrillSeconds)), FRotator(0.f, Turns * 360.f, 0.f));
+		Hole->SetVisibility(Clock > GDrillSeconds * 0.7f);
+		if (Clock >= GDrillSeconds)
+		{
+			Auger->SetRelativeLocationAndRotation(FVector(-25.f, -60.f, 8.f), FRotator(-90.f, 20.f, 0.f));
+			if (Fisher)
+			{
+				Fisher->StopChopping();
+				Fisher->SitOn(this);
+			}
+			Wait();
+		}
+		return;
+	}
+	if (!Fisher || Fisher->GetSeat() != this)
+	{
+		// Stood up: the rod is laid down again by the stool.
+		State = EState::Ready;
+		Lift = 0.f;
+		Line->SetVisibility(false);
+		Fish->SetVisibility(false);
+		Rod->SetRelativeLocationAndRotation(FVector(25.f, -35.f, 2.f), FRotator(0.f, 35.f, 0.f));
+		return;
+	}
+
+	const FVector Rest = GElbows + GForearm + FRotator(-20.f, 0.f, 0.f).RotateVector(FVector(GRodLength, 0.f, 0.f));
+	// While waiting the line runs down through the hole, below the ice.
+	const float Down = Rest.Z + 25.f;
+	switch (State)
+	{
+	case EState::Waiting:
+		PoseRod(-20.f + 0.4f * FMath::Sin(Clock * 0.9f), Down);
+		if (Clock >= 0.f)
+		{
+			State = EState::Bite;
+			Clock = 0.f;
+			if (Plop)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, Plop, GetActorTransform().TransformPosition(GHoleAt));
+			}
+		}
+		break;
+	case EState::Bite:
+	{
+		// The tip dips in small jerks as the fish tugs.
+		const float Tugs = FMath::Square(FMath::Max(0.f, FMath::Sin(Clock * 2.4f)));
+		PoseRod(-20.f - 5.f * Tugs * FMath::Abs(FMath::Sin(Clock * 26.f)), Down);
+		if (Plop && FMath::FloorToInt(Before * 2.4f / UE_PI) != FMath::FloorToInt(Clock * 2.4f / UE_PI) && Clock > 1.f)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, Plop, GetActorTransform().TransformPosition(GHoleAt), 0.6f, FMath::FRandRange(0.9f, 1.1f));
+		}
+		if (Clock >= GBiteSeconds)
+		{
+			UE_LOG(LogSkyDreamer, Display, TEXT("The fish got away"));
+			Wait();
+		}
+		break;
+	}
+	case EState::Reeling:
+	{
+		const float U = FMath::SmoothStep(0.f, 1.f, Clock / GReelSeconds);
+		Lift = U;
+		PoseRod(FMath::Lerp(-20.f, 35.f, U), FMath::Lerp(Down, GHeldLine, U));
+		Fish->SetRelativeRotation(FRotator(0.f, 30.f * FMath::Sin(Clock * 9.f), 15.f * FMath::Sin(Clock * 13.f)));
+		if (Clock >= GReelSeconds)
+		{
+			State = EState::Holding;
+			Clock = 0.f;
+		}
+		break;
+	}
+	case EState::Holding:
+		Lift = 1.f;
+		PoseRod(35.f, GHeldLine);
+		// The fish twists on the line, less and less, with now and then a new fling.
+		Fish->SetRelativeRotation(FRotator(0.f, 25.f * FMath::Sin(Clock * 2.7f), (6.f + 14.f * FMath::Square(FMath::Max(0.f, FMath::Sin(Clock * 0.8f)))) * FMath::Sin(Clock * 11.f)));
+		break;
+	case EState::Dropping:
+	{
+		const float U = FMath::SmoothStep(0.f, 1.f, Clock / GDropSeconds);
+		Lift = 1.f - U;
+		PoseRod(FMath::Lerp(35.f, -20.f, U), FMath::Lerp(GHeldLine, Down, U));
+		if (Fish->IsVisible())
+		{
+			// Let go, the fish slips off the hook and drops back through the hole.
+			const float Fall = 490.f * Clock * Clock;
+			Fish->SetRelativeLocation(FVector(Fish->GetRelativeLocation().X, 0.f, DropFrom - Fall));
+			if (Before < 0.25f && Clock >= 0.25f && Splash)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, Splash, GetActorTransform().TransformPosition(GHoleAt));
+			}
+			if (Fish->GetRelativeLocation().Z < -40.f)
+			{
+				Fish->SetVisibility(false);
+			}
+		}
+		if (Clock >= GDropSeconds)
+		{
+			Fish->SetVisibility(false);
+			Wait();
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
 ASkyDreamerKayak::ASkyDreamerKayak()
 {
 	PrimaryActorTick.bCanEverTick = true;

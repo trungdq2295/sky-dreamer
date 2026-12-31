@@ -2,6 +2,12 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.22.0 (2026-12-31)
+
+- Ice fishing: a frozen bay west of the pier, with a stool, a hand drill and a bucket in the middle of the ice
+- Press E to drill a hole and sit down with a short rod; now and then a fish bites, E pulls up an Arctic char, then E lets it go or F keeps it in the bucket
+- The spruce trunks have their bark again: in v0.21.0 the stump's material replaced it
+
 ## v0.21.0 (2026-12-31)
 
 - The campfire starts cold: chop firewood at the stump between the cabin and the fire, carry the armful over and press E to light it
