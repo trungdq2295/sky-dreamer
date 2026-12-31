@@ -2,6 +2,13 @@
 
 What each version of Sky Dreamer brought. The app for each version is on the [releases page](https://github.com/trungdq2295/sky-dreamer/releases).
 
+## v0.21.0 (2026-12-31)
+
+- The campfire starts cold: chop firewood at the stump between the cabin and the fire, carry the armful over and press E to light it
+- The fire grows from a small flame over about 15 seconds, one armful burns for about 10 minutes, and it dies down to embers unless you put more wood on
+- Fell the smaller spruces near the cabin with the axe, cut the fallen trunk into a log, and stack it on the woodpile
+- The woodpile runs out: it starts with 2 logs, each armful takes one, and a felled tree adds 4; the forest and the pile are back as they were each time you start the game
+
 ## v0.20.0 (2026-12-26)
 
 - The mountains close in around the cabin: the west wall stands nearer and the east wall rises steeper behind it, and the reindeer up the valley moved onto the narrower floor

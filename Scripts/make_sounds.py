@@ -119,6 +119,23 @@ def main(folder):
         n, edge = len(cut), int(0.02 * RATE)
         cut = [s * min(1, i / edge) * min(1, (n - i) / edge) for i, s in enumerate(cut)]
         write(f'{folder}/Bark{i}.wav', [[0.1 * s / loudness(cut) for s in cut]])
+    # Each axe blow is the first loud moment after a quiet second.
+    chop = highpass(load('chop', 1)[0], 70)
+    blows, quiet = [], 0
+    for i in range(0, len(chop) - BLOCK, BLOCK):
+        if max(abs(s) for s in chop[i:i + BLOCK]) > 0.5 and quiet > 100:
+            blows.append(i)
+            quiet = 0
+        quiet += 1
+    for n, at in enumerate(blows, 1):
+        cut = chop[max(0, at - BLOCK * 2):at + int(0.8 * RATE)]
+        size, rise, fall = len(cut), int(0.005 * RATE), int(0.3 * RATE)
+        cut = [s * min(1, i / rise) * min(1, (size - i) / fall) for i, s in enumerate(cut)]
+        write(f'{folder}/Chop{n}.wav', [[0.12 * s / loudness(cut) for s in cut]])
+    # The tree creaks for four seconds and hits the ground at 4.5.
+    fall = highpass(load('treefall', 1)[0], 40)[:int(6.5 * RATE)]
+    gain = 0.09 / loudness(fall[int(4.4 * RATE):int(5 * RATE)])
+    write(f'{folder}/TreeFall.wav', [[gain * s for s in fall]])
     breath = [highpass(load('breath', 1)[0], 90)]
     write(f'{folder}/Breath.wav', loop(breath, calmest(breath[0], 6), 6, 0.4))
 
