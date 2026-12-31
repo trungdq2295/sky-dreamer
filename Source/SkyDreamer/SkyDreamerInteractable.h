@@ -24,4 +24,7 @@ public:
 	float Range = 200.f;
 
 	virtual void Interact(ASkyDreamerCharacter* Player) PURE_VIRTUAL(ASkyDreamerInteractable::Interact, );
+
+	/** Whether E does anything here for this player right now. */
+	virtual bool IsAvailable(const ASkyDreamerCharacter* Player) const { return true; }
 };

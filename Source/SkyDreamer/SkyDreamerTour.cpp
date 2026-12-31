@@ -1,5 +1,6 @@
 #include "SkyDreamer.h"
 #include "SkyDreamerAnimal.h"
+#include "SkyDreamerCamp.h"
 #include "EngineUtils.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "Containers/Ticker.h"
@@ -20,7 +21,7 @@
 // into Screenshots/<name>, then quit.
 // Add -Only=<text> to visit just the stops with that text in their name.
 // A stop named ride gets on the reindeer nearest to it, its view turned with the reindeer. A moving stop holds the key HeldKey
-// gives, and Shift too when named run; one named jump leaps for the photo, and one named 3rd looks from behind.
+// gives, and Shift too when named run; one named jump leaps for the photo, and one named 3rd looks from behind. One named raise is taken early, while the axe is up.
 // The packaged app can break in ways the editor does not.
 static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator View; bool bSit = false; int32 Scroll = 0; bool bPaddle = false; } GTourStops[] = {
 	{ TEXT("0_start"), FVector::ZeroVector, FRotator::ZeroRotator },
@@ -70,6 +71,20 @@ static const struct FTourStop { const TCHAR* Name; FVector Location; FRotator Vi
 	{ TEXT("18_stand_3rd"), FVector(-38000, -1500, 480), FRotator(-10, 200, 0) },
 	{ TEXT("18_stand_3rd_side"), FVector(-38000, -1500, 480), FRotator(-5, 110, 0) },
 	{ TEXT("18_stand_3rd_front"), FVector(-38000, -1500, 480), FRotator(-5, 160, 0) },
+	{ TEXT("19_cold"), FVector(-38250, 1000, 520), FRotator(-20, 180, 0) },
+	{ TEXT("19_chop_raise"), FVector(-38640, 420, 520), FRotator(-25, 160, 0), true },
+	{ TEXT("19_carry"), FVector(-38250, 1000, 520), FRotator(-80, 0, 0) },
+	{ TEXT("19_fire_light"), FVector(-38250, 1000, 520), FRotator(-20, 180, 0), true },
+	{ TEXT("19_chop_3rd_split"), FVector(-38640, 420, 520), FRotator(-12, 70, 0), true },
+	{ TEXT("19_carry_3rd"), FVector(-38250, 760, 520), FRotator(-15, 135, 0) },
+	{ TEXT("19_fire_stand_lit"), FVector(-38150, 1000, 520), FRotator(-15, 180, 0) },
+	{ TEXT("20_fell_3rd_raise"), FVector(-43300, 2990, 580), FRotator(-15, 180, 0), true },
+	{ TEXT("20_fall_late"), FVector(-43400, 3800, 600), FRotator(5, 262, 0) },
+	{ TEXT("20_fallen"), FVector(-42900, 3500, 600), FRotator(-15, 220, 0) },
+	{ TEXT("20_cut_3rd_raise"), FVector(-43460, 2800, 580), FRotator(-15, 45, 0), true },
+	{ TEXT("20_carry_log_3rd"), FVector(-43460, 2800, 580), FRotator(-15, 0, 0) },
+	{ TEXT("20_stack"), FVector(-38880, 150, 560), FRotator(-35, 80, 0), true },
+	{ TEXT("20_pile"), FVector(-38700, 520, 560), FRotator(-25, 230, 0) },
 	{ TEXT("17_ride_on"), FVector(-34800, 200, 600), FRotator(-12, 0, 0), true },
 	{ TEXT("17_ride_walk"), FVector(-34800, 200, 600), FRotator(-10, 35, 0), true, 0, true },
 	{ TEXT("17_ride_back"), FVector(-34800, 200, 600), FRotator(-8, 60, 0), true, 0, true },
@@ -139,6 +154,15 @@ static bool TickTour(float)
 	if (Next == 0)
 	{
 		Next = Now + 10;
+		// The fire burns for the photos, unless they are of making it.
+		FString Only;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("-Only="), Only) || !Only.Contains(TEXT("19_")) && !Only.Contains(TEXT("20_")))
+		{
+			for (TActorIterator<ASkyDreamerFireRing> It(World); It; ++It)
+			{
+				It->Kindle(1500.f);
+			}
+		}
 	}
 	if (Jump > 0 && Now > Jump)
 	{
@@ -284,7 +308,7 @@ static bool TickTour(float)
 			}
 		}
 		// Standing a while, the walker looks up to the sky.
-		Next = Now + (FString(GTourStops[Stop].Name).Contains(TEXT("stand")) ? 12 : 4);
+		Next = Now + (FString(GTourStops[Stop].Name).Contains(TEXT("stand")) ? 12 : FString(GTourStops[Stop].Name).Contains(TEXT("late")) ? 6 : FString(GTourStops[Stop].Name).Contains(TEXT("raise")) ? 2.9 : 4);
 		if (FString(GTourStops[Stop].Name).Contains(TEXT("jump")))
 		{
 			// Leaps just before the photo, to catch it in the air.

@@ -374,6 +374,8 @@ def plant_forest():
     with open(os.path.join(folder, 'forest.json')) as f:
         forest = json.load(f)
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    # The smaller spruces near the cabin are actors of their own, to be felled for firewood.
+    fellable = [tuple(t) for t in forest if t[5] > 0 and math.hypot(t[0] - CABIN[0], t[1] - CABIN[1]) < 70]
     for kind in range(3):
         name = f'Spruce{kind + 1}'
         if assets.does_asset_exist(f'/Game/Trees/{name}'):
@@ -410,8 +412,9 @@ def plant_forest():
         plant.set_editor_property('body_instance', solid)
         assets.save_loaded_asset(plant, only_if_is_dirty=False)
         spots = [unreal.Transform(unreal.Vector(x * 100, y * 100, z * 100), unreal.Rotator(0, 0, turn), unreal.Vector(size, size, size))
-                 for x, y, z, turn, size, k in forest if k == kind]
+                 for x, y, z, turn, size, k in forest if k == kind and (x, y, z, turn, size, k) not in fellable]
         unreal.InstancedFoliageActor.add_instances(world, plant, spots)
+    return fellable
 
 
 def build_land(snow):
@@ -552,7 +555,10 @@ def flame_materials(fire):
         m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
         m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE)
         m.set_editor_property('two_sided', True)
-        return m, dict(P=materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition),
+        burn = materials.create_material_expression(m, unreal.MaterialExpressionScalarParameter)
+        burn.set_editor_property('parameter_name', 'Burn')
+        burn.set_editor_property('default_value', 1.0)
+        return m, dict(Burn=burn, P=materials.create_material_expression(m, unreal.MaterialExpressionWorldPosition),
                        C=materials.create_material_expression(m, unreal.MaterialExpressionCameraPositionWS),
                        UV=materials.create_material_expression(m, unreal.MaterialExpressionTextureCoordinate),
                        T=materials.create_material_expression(m, unreal.MaterialExpressionTime), Fire=constant(m, spot))
@@ -561,13 +567,13 @@ def flame_materials(fire):
     for name, near in (('M_FlameBack', -12.0), ('M_FlameFront', 14.0)):
         m, inputs = glowing(name)
         depth = constant(m, near)
-        result.append(finish(m, world_position_offset=custom(m, stand, vector, {**{k: inputs[k] for k in ('P', 'C', 'UV', 'Fire')}, 'Near': depth}),
-                             emissive_color=custom(m, burn, vector, {'UV': inputs['UV'], 'T': inputs['T'], 'Near': depth})))
+        result.append(finish(m, world_position_offset=custom(m, stand, vector, {**{k: inputs[k] for k in ('P', 'C', 'UV', 'Fire', 'Burn')}, 'Near': depth}),
+                             emissive_color=custom(m, burn, vector, {'UV': inputs['UV'], 'T': inputs['T'], 'Burn': inputs['Burn'], 'Near': depth})))
     m, inputs = glowing('M_Sparks')
     result.append(finish(m, world_position_offset=custom(m, rise, vector, inputs), emissive_color=custom(
         m, 'return float3(1, 0.36, 0.06) * 1.6 * saturate(1 - 2 * length(UV - 0.5));', vector, {'UV': inputs['UV']})))
     m, inputs = glowing('M_Ash')
-    result.append(finish(m, emissive_color=custom(m, ash, vector, {k: inputs[k] for k in ('P', 'T', 'Fire')})))
+    result.append(finish(m, emissive_color=custom(m, ash, vector, {k: inputs[k] for k in ('P', 'T', 'Fire', 'Burn')})))
     return result
 
 
@@ -862,7 +868,7 @@ def screen_material():
     return finish(m, emissive_color=node)
 
 
-def build_camp(wood, sounds):
+def build_camp(wood, sounds, fellable):
     x, y = -384, 10
     fire = (x, y, terrain.height(x, y))
     cloth = {name: plain(f'M_{name}', color, rough) for name, color, rough in (
@@ -872,7 +878,7 @@ def build_camp(wood, sounds):
         ('Hat', (0.05, 0.09, 0.16), 0.95), ('Kayak', (0.30, 0.025, 0.015), 0.35), ('Rim', (0.02, 0.02, 0.022), 0.6),
         ('Paddle', (0.32, 0.2, 0.08), 0.5), ('Iron', (0.015, 0.015, 0.017), 0.6), ('Kettle', (0.02, 0.05, 0.13), 0.3), ('Stone', (0.16, 0.16, 0.17), 0.9), ('Charred', (0.025, 0.018, 0.015), 0.95),
         ('ReindeerCoat', (0.17, 0.12, 0.085), 0.95), ('ReindeerPale', (0.55, 0.5, 0.42), 0.95), ('Antler', (0.30, 0.24, 0.16), 0.7),
-        ('Hoof', (0.02, 0.018, 0.016), 0.6), ('HuskyGrey', (0.24, 0.24, 0.25), 0.95), ('HuskyWhite', (0.7, 0.7, 0.68), 0.95))}
+        ('Hoof', (0.02, 0.018, 0.016), 0.6), ('Bark', (0.05, 0.035, 0.022), 0.95), ('HuskyGrey', (0.24, 0.24, 0.25), 0.95), ('HuskyWhite', (0.7, 0.7, 0.68), 0.95))}
     cloth['Wood'] = wood
     cloth['Ember'] = plain('M_Ember', (0.05, 0.02, 0.01), glow=(1.2, 0.22, 0.03))
 
@@ -903,6 +909,8 @@ def build_camp(wood, sounds):
     character = unreal.get_default_object(unreal.load_class(None, path + '.BP_ThirdPersonCharacter_C'))
     character.set_editor_property('sitter_meshes', figure)
     character.set_editor_property('walker_meshes', [shape('Walker' + part) for part in ('Body', 'Head', 'ArmL', 'ArmR', 'ThighL', 'ThighR', 'ShinL', 'ShinR')])
+    character.set_editor_property('armful_mesh', shape('Armful'))
+    character.set_editor_property('log_mesh', shape('PileLog'))
     assets.save_asset(path, only_if_is_dirty=False)
 
     put('Campfire', shape('Campfire'), fire).static_mesh_component.set_collision_profile_name('BlockAll')
@@ -967,6 +975,46 @@ def build_camp(wood, sounds):
     crackle.audio_component.set_editor_property('override_attenuation', True)
     crackle.audio_component.set_editor_property('attenuation_overrides', falloff)
 
+    # The fire is laid and lit by the player, with wood split at the stump between the cabin and the fire.
+    ring = actors.spawn_actor_from_class(unreal.SkyDreamerFireRing, unreal.Vector(*fire) * 100)
+    ring.set_actor_label('FireRing')
+    ring.set_editor_property('light', light)
+    ring.set_editor_property('crackle', crackle)
+    ring.set_editor_property('pieces', pieces)
+    bx, by = x - 3.5, y - 5.5
+    block = actors.spawn_actor_from_class(unreal.SkyDreamerChoppingBlock, unreal.Vector(bx, by, terrain.height(bx, by) - 0.02) * 100, unreal.Rotator(0, 0, 160))
+    block.set_actor_label('ChoppingBlock')
+    meshes = {c.get_name(): c for c in block.get_components_by_class(unreal.StaticMeshComponent)}
+    meshes['Stump'].set_static_mesh(shape('Stump'))
+    meshes['Axe'].set_static_mesh(shape('Axe'))
+    for half in ('HalfLeft', 'HalfRight'):
+        meshes[half].set_static_mesh(shape('LogHalf'))
+    block.set_editor_property('blows', [s for name, s in sounds.items() if name.startswith('Chop')])
+    px, py = bx - 1.3, by - 1.2
+    pile = actors.spawn_actor_from_class(unreal.SkyDreamerWoodpile, unreal.Vector(px, py, terrain.height(px, py) - 0.03) * 100, unreal.Rotator(0, 0, 70))
+    pile.set_actor_label('Woodpile')
+    logs = pile.get_components_by_class(unreal.InstancedStaticMeshComponent)[0]
+    logs.set_static_mesh(shape('PileLog'))
+    logs.set_collision_profile_name('BlockAll')
+    block.set_editor_property('pile', pile)
+
+    for x, y, z, turn, size, kind in fellable:
+        tree = actors.spawn_actor_from_class(unreal.SkyDreamerTree, unreal.Vector(x, y, z) * 100, unreal.Rotator(0, 0, turn))
+        tree.set_actor_label('FellableSpruce')
+        radius = (13.5, 8.0)[kind - 1] * size
+        tree.set_editor_property('trunk_radius', radius)
+        tree.set_editor_property('blows', [s for name, s in sounds.items() if name.startswith('Chop')])
+        tree.set_editor_property('crash', sounds['TreeFall'])
+        parts = {c.get_name(): c for c in tree.get_components_by_class(unreal.StaticMeshComponent)}
+        parts['Crown'].set_static_mesh(unreal.load_asset(f'/Game/Trees/Spruce{kind + 1}'))
+        parts['Crown'].set_relative_scale3d(unreal.Vector(size, size, size))
+        parts['Crown'].set_collision_profile_name('BlockAll')
+        parts['Stump'].set_static_mesh(shape('Stump'))
+        width = radius / 23 * 1.15
+        parts['Stump'].set_relative_scale3d(unreal.Vector(width, width, 0.85))
+        parts['Axe'].set_static_mesh(shape('Axe'))
+    unreal.log_warning(f'{len(fellable)} spruces can be felled')
+
 
 def build_aurora():
     dome = place('Aurora', SPHERE, aurora_material(), (0, 0, 0), (40000, 40000, 40000))
@@ -996,11 +1044,11 @@ if assets.does_asset_exist(MAP):
     assets.delete_asset(MAP)
 levels.new_level(MAP)
 build_land(snow)
-plant_forest()
+fellable = plant_forest()
 sea = place('Sea', PLANE, water, (0, 0, 0), (60000, 60000, 1))
 sea.static_mesh_component.set_collision_profile_name('NoCollision')
 build_shore(wood)
-build_camp(wood, sounds)
+build_camp(wood, sounds, fellable)
 build_sky()
 build_aurora()
 build_weather()

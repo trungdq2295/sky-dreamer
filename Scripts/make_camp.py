@@ -294,6 +294,56 @@ def campfire():
     return {'Stone': surface(stones, (-82, -82, -3), (82, 82, 24), 2.2), 'Charred': surface(logs, (-50, -50, -3), (50, 50, 48), 1.6)}
 
 
+# Firewood: a stump to split it on, the axe that rests in it, a half of a split log, the pile it comes from and an armful to carry.
+# The axe's origin is the end of its handle, where both hands hold it; a log half lies on their flat side's middle.
+def firewood():
+    def bark(p):
+        return 0.6 * np.sin(np.arctan2(p[..., 1], p[..., 0]) * 23 + 0.05 * p[..., 2]) + 0.8 * noise(p, 4)
+
+    def stump(p):
+        body = np.maximum(np.hypot(p[..., 0], p[..., 1]) - 23 - 2.5 * smooth_roots(p), np.maximum(-p[..., 2], p[..., 2] - 46))
+        return body + bark(p) * (p[..., 2] < 45.2)
+
+    def top(p):
+        return np.maximum(np.hypot(p[..., 0], p[..., 1]) - 22.5, np.abs(p[..., 2] - 45.9) - 0.5)
+
+    def handle(p):
+        return capsule(p, (0, 0, 0), (0, 0, 72), 1.9, 1.6)[0]
+
+    def head(p):
+        blade = box(p, (4, 0, 72), (9, 0.9, 5.5), soft=0.3)
+        eye = box(p, (-1.5, 0, 72), (3, 2.3, 3.5), soft=0.4)
+        return join(1, blade - 0.5 * np.clip((p[..., 0] - 4) / 9, 0, 1), eye)
+
+    def half(p):
+        return np.maximum(np.maximum(np.hypot(p[..., 1], p[..., 2]) - 13, -p[..., 2]), np.abs(p[..., 0]) - 19)
+
+    def pile_log(p):
+        return np.maximum(np.hypot(p[..., 1], p[..., 2] - 11.5) - 11.5, np.abs(p[..., 0]) - 48) + 0.6 * noise(p, 4)
+
+    def log_ends(p):
+        return np.maximum(np.hypot(p[..., 1], p[..., 2] - 11.5) - 11, np.abs(np.abs(p[..., 0]) - 48.3) - 0.5)
+
+    def armful(p):
+        parts = []
+        for i, (y, z, turn) in enumerate(((-9, 0, 0.3), (0, 2, -0.2), (9, 0, 0.1), (-4.5, 13, 0.5), (4.5, 13, -0.4))):
+            c, sn = np.cos(turn), np.sin(turn)
+            qy, qz = (p[..., 1] - y) * c - (p[..., 2] - z) * sn, (p[..., 1] - y) * sn + (p[..., 2] - z) * c
+            parts.append(np.maximum(np.maximum(np.hypot(qy, qz) - 7, -qz - 1.5), np.abs(p[..., 0]) - 22 + i))
+        return np.min(parts, 0) + 0.4 * noise(p, 3)
+
+    return {
+        'Stump': {'Bark': surface(stump, (-30, -30, -1), (30, 30, 47), 1.2), 'Wood': surface(top, (-24, -24, 44.5), (24, 24, 47), 0.8)},
+        'Axe': {'Wood': surface(handle, (-3, -3, -3), (3, 3, 75), 0.6), 'Iron': surface(head, (-6, -4, 65), (15, 4, 79), 0.4)},
+        'LogHalf': {'Wood': surface(half, (-21, -15, -1), (21, 15, 15), 0.9)},
+        'PileLog': {'Bark': surface(pile_log, (-51, -14, -2), (51, 14, 25), 1.2), 'Wood': surface(log_ends, (-50, -13, -1), (50, 13, 24), 0.8)},
+        'Armful': {'Wood': surface(armful, (-25, -20, -10), (25, 20, 24), 0.8)}}
+
+
+def smooth_roots(p):
+    return np.clip(1 - p[..., 2] / 12, 0, 1) * (1 + np.sin(np.arctan2(p[..., 1], p[..., 0]) * 5))
+
+
 def boulder():
     def shape(p):
         rock = ellipsoid(p, (0, 0, 18), (52, 40, 36)) + 6 * noise(p, 19) + 2.5 * noise(p, 7, 2)
@@ -378,7 +428,7 @@ def kettle():
 
 
 if __name__ == '__main__':
-    for name, parts in dict(**figure(), **walker(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), CabinChair=cabin_chair(), Boulder=boulder(), Cairn=cairn(), Stove=stove(), Kettle=kettle()).items():
+    for name, parts in dict(**figure(), **walker(), **firewood(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), CabinChair=cabin_chair(), Boulder=boulder(), Cairn=cairn(), Stove=stove(), Kettle=kettle()).items():
         save(f'{sys.argv[1]}/{name}.obj', parts)
     # Sparks are 1 cm squares, 2 cm apart, that sparks.hlsl moves and sizes.
     with open(f'{sys.argv[1]}/Sparks.obj', 'w') as f:

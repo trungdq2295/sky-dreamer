@@ -5,6 +5,9 @@
 #include "SkyDreamerInteractable.h"
 #include "SkyDreamerCamp.generated.h"
 
+class AAmbientSound;
+class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class UStaticMeshComponent;
 
@@ -22,6 +25,11 @@ public:
 	/** Flares up for a moment, 0 to 1. */
 	void Stir(float Strength) { Stirred = FMath::Max(Stirred, Strength); }
 
+	/** How big the fire burns, from 0 out to 1 in full flame. */
+	void SetBurn(float Now) { Burn = Now; }
+
+	float GetBurn() const { return Burn; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, Category="Fire")
 	TObjectPtr<UPointLightComponent> Light;
@@ -30,6 +38,203 @@ protected:
 	float Brightness = 28.f;
 
 	float Stirred = 0.f;
+
+	float Burn = 1.f;
+};
+
+/** The ring of stones where the campfire burns, once wood is laid in it and lit; it burns down unless more is added. */
+UCLASS()
+class ASkyDreamerFireRing : public ASkyDreamerInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ASkyDreamerFireRing();
+
+	virtual void BeginPlay() override;
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	virtual void Interact(ASkyDreamerCharacter* Player) override;
+
+	virtual bool IsAvailable(const ASkyDreamerCharacter* Player) const override;
+
+	/** Seconds of burning left. */
+	float GetFuel() const { return Fuel; }
+
+	/** Lights the fire at once, for the tour's photos. */
+	void Kindle(float Seconds) { Fuel = Seconds; Burn = 1.f; }
+
+protected:
+	UPROPERTY(EditAnywhere, Category="Fire")
+	TObjectPtr<ASkyDreamerCampfire> Light;
+
+	UPROPERTY(EditAnywhere, Category="Fire")
+	TObjectPtr<AAmbientSound> Crackle;
+
+	/** The flames, the ash and the sparks, whose materials take the burn. */
+	UPROPERTY(EditAnywhere, Category="Fire")
+	TArray<TObjectPtr<AActor>> Pieces;
+
+	/** How long one armful of wood burns. */
+	UPROPERTY(EditAnywhere, Category="Fire", meta=(ForceUnits="s"))
+	float ArmfulSeconds = 600.f;
+
+	UPROPERTY(EditAnywhere, Category="Fire", meta=(ForceUnits="s"))
+	float MostSeconds = 1500.f;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> Materials;
+
+	float Fuel = 0.f;
+
+	float Burn = 0.f;
+
+	float Volume = 0.55f;
+};
+
+/** Logs stacked by the chopping block, one for each armful of firewood: it runs out, and a felled tree stacks more. */
+UCLASS()
+class ASkyDreamerWoodpile : public ASkyDreamerInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ASkyDreamerWoodpile();
+
+	virtual void BeginPlay() override;
+
+	virtual void Interact(ASkyDreamerCharacter* Player) override;
+
+	virtual bool IsAvailable(const ASkyDreamerCharacter* Player) const override;
+
+	int32 GetStock() const { return Stock; }
+
+	/** Takes one log off the top, if any is left. */
+	bool TakeOne();
+
+protected:
+	UPROPERTY(VisibleAnywhere, Category="Wood")
+	TObjectPtr<UInstancedStaticMeshComponent> Logs;
+
+	UPROPERTY(EditAnywhere, Category="Wood")
+	int32 Stock = 2;
+
+	UPROPERTY(EditAnywhere, Category="Wood")
+	int32 Most = 12;
+
+	/** How many logs one felled tree is cut into. */
+	UPROPERTY(EditAnywhere, Category="Wood")
+	int32 LogsPerTree = 4;
+
+	void Stack();
+};
+
+/** A stump with an axe in it, by a pile of logs: E splits a log into an armful of firewood. */
+UCLASS()
+class ASkyDreamerChoppingBlock : public ASkyDreamerInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ASkyDreamerChoppingBlock();
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	virtual void Interact(ASkyDreamerCharacter* Player) override;
+
+	virtual bool IsAvailable(const ASkyDreamerCharacter* Player) const override;
+
+	/** Hides the axe in the stump while it is out felling a tree. */
+	void LendAxe(bool bLent);
+
+protected:
+	UPROPERTY(VisibleAnywhere, Category="Chopping")
+	TObjectPtr<UStaticMeshComponent> Stump;
+
+	/** Pivots at the end of its handle, held over the stump. */
+	UPROPERTY(VisibleAnywhere, Category="Chopping")
+	TObjectPtr<UStaticMeshComponent> Axe;
+
+	UPROPERTY(VisibleAnywhere, Category="Chopping")
+	TObjectPtr<UStaticMeshComponent> HalfLeft;
+
+	UPROPERTY(VisibleAnywhere, Category="Chopping")
+	TObjectPtr<UStaticMeshComponent> HalfRight;
+
+	UPROPERTY(EditAnywhere, Category="Chopping")
+	TArray<TObjectPtr<USoundBase>> Blows;
+
+	UPROPERTY(EditAnywhere, Category="Chopping")
+	TObjectPtr<ASkyDreamerWoodpile> Pile;
+
+	/** Seconds into the three blows, or below 0 while the axe rests. */
+	float Chopping = -1.f;
+
+	UPROPERTY()
+	TObjectPtr<ASkyDreamerCharacter> Chopper;
+
+	void Pose();
+};
+
+/** A spruce near the cabin that can be felled with the axe, then cut into a log to carry to the woodpile. */
+UCLASS()
+class ASkyDreamerTree : public ASkyDreamerInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ASkyDreamerTree();
+
+	virtual void BeginPlay() override;
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	virtual void Interact(ASkyDreamerCharacter* Player) override;
+
+	virtual bool IsAvailable(const ASkyDreamerCharacter* Player) const override;
+
+protected:
+	/** Pivots at the foot of the trunk and tips over away from the feller. */
+	UPROPERTY(VisibleAnywhere, Category="Tree")
+	TObjectPtr<USceneComponent> Hinge;
+
+	UPROPERTY(VisibleAnywhere, Category="Tree")
+	TObjectPtr<UStaticMeshComponent> Crown;
+
+	UPROPERTY(VisibleAnywhere, Category="Tree")
+	TObjectPtr<UStaticMeshComponent> Stump;
+
+	UPROPERTY(VisibleAnywhere, Category="Tree")
+	TObjectPtr<UStaticMeshComponent> Axe;
+
+	UPROPERTY(EditAnywhere, Category="Tree", meta=(ForceUnits="cm"))
+	float TrunkRadius = 12.f;
+
+	UPROPERTY(EditAnywhere, Category="Tree")
+	TArray<TObjectPtr<USoundBase>> Blows;
+
+	UPROPERTY(EditAnywhere, Category="Tree")
+	TObjectPtr<USoundBase> Crash;
+
+	enum class EState : uint8 { Standing, Felling, Falling, Fallen, Cutting, Gone };
+
+	EState State = EState::Standing;
+
+	float Clock = 0.f;
+
+	float FallYaw = 0.f;
+
+	/** Where the feller stands, facing along X. */
+	FTransform Feller;
+
+	UPROPERTY()
+	TObjectPtr<ASkyDreamerCharacter> Chopper;
+
+	UPROPERTY()
+	TObjectPtr<ASkyDreamerChoppingBlock> Block;
+
+	void BeginChopping(ASkyDreamerCharacter* Player, const FVector& Feet, float Yaw, EState Next);
 };
 
 /** A place to sit: on the ground under the hips, facing the way the sitter looks. */

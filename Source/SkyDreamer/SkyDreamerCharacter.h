@@ -92,6 +92,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Walking")
 	TArray<TObjectPtr<UStaticMesh>> WalkerMeshes;
 
+	/** The split wood carried in both arms. */
+	UPROPERTY(EditAnywhere, Category="Walking")
+	TObjectPtr<UStaticMesh> ArmfulMesh;
+
+	/** A length of trunk carried from a felled tree to the woodpile. */
+	UPROPERTY(EditAnywhere, Category="Walking")
+	TObjectPtr<UStaticMesh> LogMesh;
+
+	UPROPERTY(VisibleAnywhere, Transient, Category="Components")
+	TObjectPtr<UStaticMeshComponent> Armful;
+
 	/** Move Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* MoveAction;
@@ -115,6 +126,37 @@ protected:
 
 public:
 	void SitOn(ASkyDreamerSeat* Chosen);
+
+	bool IsCarryingWood() const { return bCarryingWood; }
+
+	bool IsCarryingLog() const { return bCarryingLog; }
+
+	/** Stands still at a chopping block, facing the stump, while the arms swing the axe. */
+	void StartChopping(const FVector& Feet, float Yaw);
+
+	void StopChopping();
+
+	/** How far the arms are raised from hanging down, in degrees. */
+	void SetChopArms(float Pitch) { ChopArms = Pitch; }
+
+	void TakeWood() { bCarryingWood = true; }
+
+	/** Hands over the wood carried, if any. */
+	bool GiveWood()
+	{
+		const bool bHad = bCarryingWood;
+		bCarryingWood = false;
+		return bHad;
+	}
+
+	void TakeLog() { bCarryingLog = true; }
+
+	bool GiveLog()
+	{
+		const bool bHad = bCarryingLog;
+		bCarryingLog = false;
+		return bHad;
+	}
 
 protected:
 
@@ -147,6 +189,14 @@ protected:
 	void ToggleView();
 
 	bool bThirdPerson = false;
+
+	bool bCarryingWood = false;
+
+	bool bCarryingLog = false;
+
+	bool bChopping = false;
+
+	float ChopArms = 0.f;
 
 	/** How far through the step cycle, in cycles. */
 	float WalkPhase = 0.f;

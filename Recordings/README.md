@@ -15,3 +15,5 @@ Real field recordings from Freesound, all released under CC0 (free to use, no cr
 | door.mp3 | [Creaking Door](https://freesound.org/s/473794/) by BennettFilmTeacher |
 | fire.mp3 | [Campfire Close Crackling Sticks](https://freesound.org/s/588401/) by FunWithSound |
 | husky.mp3 | [Husky dog barking and "talking"](https://freesound.org/s/535458/) by exe2be |
+| chop.mp3 | [Wood chopping](https://freesound.org/s/445782/) by DDT197 |
+| treefall.mp3 | [Big Tree Fall in Forest](https://freesound.org/s/494071/) by Kinoton |
