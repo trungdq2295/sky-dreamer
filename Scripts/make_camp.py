@@ -333,10 +333,10 @@ def firewood():
         return np.min(parts, 0) + 0.4 * noise(p, 3)
 
     return {
-        'Stump': {'Bark': surface(stump, (-30, -30, -1), (30, 30, 47), 1.2), 'Wood': surface(top, (-24, -24, 44.5), (24, 24, 47), 0.8)},
+        'Stump': {'StumpBark': surface(stump, (-30, -30, -1), (30, 30, 47), 1.2), 'Wood': surface(top, (-24, -24, 44.5), (24, 24, 47), 0.8)},
         'Axe': {'Wood': surface(handle, (-3, -3, -3), (3, 3, 75), 0.6), 'Iron': surface(head, (-6, -4, 65), (15, 4, 79), 0.4)},
         'LogHalf': {'Wood': surface(half, (-21, -15, -1), (21, 15, 15), 0.9)},
-        'PileLog': {'Bark': surface(pile_log, (-51, -14, -2), (51, 14, 25), 1.2), 'Wood': surface(log_ends, (-50, -13, -1), (50, 13, 24), 0.8)},
+        'PileLog': {'StumpBark': surface(pile_log, (-51, -14, -2), (51, 14, 25), 1.2), 'Wood': surface(log_ends, (-50, -13, -1), (50, 13, 24), 0.8)},
         'Armful': {'Wood': surface(armful, (-25, -20, -10), (25, 20, 24), 0.8)}}
 
 
@@ -427,8 +427,90 @@ def kettle():
     return {'Kettle': surface(body, (-13, -13, -1), (19, 13, 21), 0.6), 'Rim': surface(handle, (-2, -10, 16), (2, 10, 27), 0.4)}
 
 
+def ice_fishing():
+    """The frozen bay, about 35 by 34 m with the kit's spot at the origin, and the stool, ice drill, bucket, rod, line and an Arctic char."""
+    def outline(p):
+        return np.maximum(np.abs(p[..., 0] + 250) - 1750, np.abs(p[..., 1]) - 1700) - 160 * noise(p * V(1, 1, 0), 520) - 60 * noise(p * V(1, 1, 0), 140, 3)
+
+    def drift(p):
+        # Swept clear around the kit, so the stool and the hole stand on bare ice.
+        clear = np.clip((np.hypot(p[..., 0], p[..., 1]) - 250) / 250, 0, 1)
+        return 14 * np.clip(1.5 * noise(p * V(1, 1, 0), 380, 5) + 0.1, -1, 1) * clear - 4 * (1 - clear)
+
+    def ice(p):
+        return np.maximum(outline(p), np.abs(p[..., 2] + 15) - 15)
+
+    def snow(p):
+        return np.maximum(np.maximum(outline(p) + 40, p[..., 2] - drift(p) - 1.5 * noise(p, 60, 7)), -p[..., 2] - 3)
+
+    def water(p):
+        return np.maximum(np.hypot(p[..., 0] - 110, p[..., 1]) - 11, np.abs(p[..., 2] - 0.3) - 0.3)
+
+    def slush(p):
+        r = np.hypot(p[..., 0] - 110, p[..., 1])
+        return np.maximum(np.maximum(r - 21 - 2 * noise(p, 5), 11.5 - r), np.abs(p[..., 2] - 0.8) - 1.2 - 0.8 * noise(p, 4, 2))
+
+    def stool(p):
+        top = np.maximum(np.hypot(p[..., 0], p[..., 1]) - 16, np.abs(p[..., 2] - 42) - 2)
+        legs = [capsule(p, (12 * np.cos(a), 12 * np.sin(a), 0), (6 * np.cos(a), 6 * np.sin(a), 41), 1.6, 1.4)[0] for a in (0.5, 2.6, 4.7)]
+        return join(0.8, top, *legs)
+
+    def auger_iron(p):
+        z = p[..., 2]
+        shaft = capsule(p, (0, 0, 0), (0, 0, 108), 1.1, 1.1)[0]
+        a = np.arctan2(p[..., 1], p[..., 0])
+        turn = np.abs(((z - a / (2 * np.pi) * 6) % 6) - 3) - 0.35
+        flight = np.maximum(np.maximum(turn, np.hypot(p[..., 0], p[..., 1]) - 7), np.abs(z - 14) - 12)
+        crank = join(0.5, capsule(p, (0, 0, 108), (0, 14, 108), 1.0, 1.0)[0], capsule(p, (0, 14, 108), (0, 14, 98), 1.0, 1.0)[0],
+                     capsule(p, (0, 0, 104), (0, -16, 104), 1.0, 1.0)[0])
+        return np.minimum(np.minimum(shaft, flight), crank)
+
+    def auger_grips(p):
+        return np.minimum(capsule(p, (0, 14, 98), (0, 14, 88), 1.8, 1.8)[0], capsule(p, (0, -16, 104), (0, -27, 104), 1.8, 1.8)[0])
+
+    def bucket(p):
+        r = np.hypot(p[..., 0], p[..., 1])
+        side = 12 + 0.12 * p[..., 2]
+        wall = np.maximum(np.abs(r - side) - 0.5, np.abs(p[..., 2] - 14) - 14)
+        floor = np.maximum(r - side, np.abs(p[..., 2] - 0.5) - 0.5)
+        return np.minimum(wall, floor)
+
+    def handle(p):
+        return capsule(p, (0, 0, 0), (13, 0, 0), 1.6, 1.4)[0]
+
+    def blank(p):
+        reel = np.maximum(np.hypot(p[..., 0] - 9, p[..., 2] + 3.5) - 3, np.abs(p[..., 1]) - 1.2)
+        return np.minimum(capsule(p, (12, 0, 0), (52, 0, 0), 0.6, 0.3)[0], reel)
+
+    def line(p):
+        return capsule(p, (0, 0, 0), (0, 0, -100), 0.25, 0.25)[0]
+
+    def char(p):
+        body = ellipsoid(p, (0, 0, -15), (4.2, 2.6, 15))
+        tail = np.maximum(np.maximum(np.abs(p[..., 1]) - 0.6, -(p[..., 2] + 28)), np.abs(p[..., 0]) - 1.5 - 0.7 * np.clip(-(p[..., 2] + 28), 0, 8))
+        tail = np.maximum(tail, -(p[..., 2] + 36))
+        fin = np.maximum(ellipsoid(p, (-4, 0, -14), (2.5, 0.5, 4)), -p[..., 0] - 6)
+        return join(0.6, body, tail, fin)
+
+    def back(p):
+        return np.maximum(char(p), p[..., 0] - 0.8 + 0.4 * np.sin(p[..., 2] * 0.5))
+
+    def belly(p):
+        return np.maximum(char(p), -(p[..., 0] - 0.8 + 0.4 * np.sin(p[..., 2] * 0.5)))
+
+    return {
+        'IceSheet': {'Ice': surface(ice, (-2200, -2000, -32), (1700, 2000, 2), 25), 'Drift': surface(snow, (-2200, -2000, -6), (1700, 2000, 18), 12)},
+        'IceHole': {'HoleWater': surface(water, (95, -15, -1), (125, 15, 1.5), 0.5), 'Slush': surface(slush, (85, -25, -1.5), (135, 25, 4), 0.8)},
+        'Stool': {'Wood': surface(stool, (-18, -18, -1), (18, 18, 45), 0.7)},
+        'Auger': {'Iron': surface(auger_iron, (-9, -18, -1), (9, 17, 110), 0.5), 'Wood': surface(auger_grips, (-3, -29, 85), (3, 17, 107), 0.5)},
+        'Bucket': {'Tin': surface(bucket, (-17, -17, -1), (17, 17, 29), 0.6)},
+        'Rod': {'Wood': surface(handle, (-2, -2, -2), (15, 2, 2), 0.4), 'Rim': surface(blank, (6, -2, -7), (54, 2, 1.5), 0.25)},
+        'Line': {'Line': surface(line, (-1, -1, -101), (1, 1, 1), 0.2)},
+        'Char': {'CharBack': surface(back, (-8, -4, -38), (6, 4, 1), 0.4), 'CharBelly': surface(belly, (-8, -4, -38), (6, 4, 1), 0.4)}}
+
+
 if __name__ == '__main__':
-    for name, parts in dict(**figure(), **walker(), **firewood(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), CabinChair=cabin_chair(), Boulder=boulder(), Cairn=cairn(), Stove=stove(), Kettle=kettle()).items():
+    for name, parts in dict(**figure(), **walker(), **firewood(), Campfire=campfire(), Kayak=kayak(), Log=log(), Chair=chair(), CabinChair=cabin_chair(), Boulder=boulder(), Cairn=cairn(), Stove=stove(), Kettle=kettle(), **ice_fishing()).items():
         save(f'{sys.argv[1]}/{name}.obj', parts)
     # Sparks are 1 cm squares, 2 cm apart, that sparks.hlsl moves and sizes.
     with open(f'{sys.argv[1]}/Sparks.obj', 'w') as f:

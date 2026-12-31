@@ -136,6 +136,12 @@ def main(folder):
     fall = highpass(load('treefall', 1)[0], 40)[:int(6.5 * RATE)]
     gain = 0.09 / loudness(fall[int(4.4 * RATE):int(5 * RATE)])
     write(f'{folder}/TreeFall.wav', [[gain * s for s in fall]])
+    # Six seconds of turning the hand drill, and the splashes of a fish taking the bait and going back.
+    drill = highpass(load('icedrill', 1)[0], 60)[int(1.5 * RATE):int(7.5 * RATE)]
+    for name, cut, level in (('IceDrill', drill, 0.06), ('FishSplash', load('fishsplash', 1)[0], 0.08), ('Plop', load('plop', 1)[0], 0.02)):
+        size, fade = len(cut), int(0.05 * RATE)
+        gain = level / loudness(cut)
+        write(f'{folder}/{name}.wav', [[gain * s * min(1, i / fade, (size - i) / fade) for i, s in enumerate(cut)]])
     breath = [highpass(load('breath', 1)[0], 90)]
     write(f'{folder}/Breath.wav', loop(breath, calmest(breath[0], 6), 6, 0.4))
 

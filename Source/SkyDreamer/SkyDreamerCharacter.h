@@ -131,6 +131,8 @@ public:
 
 	bool IsCarryingLog() const { return bCarryingLog; }
 
+	const ASkyDreamerSeat* GetSeat() const { return Seat; }
+
 	/** Stands still at a chopping block, facing the stump, while the arms swing the axe. */
 	void StartChopping(const FVector& Feet, float Yaw);
 
@@ -169,6 +171,9 @@ protected:
 	void UpdateSwimming();
 
 	void UseOrStand();
+
+	/** F keeps a fish pulled up through the ice. */
+	void KeepFish();
 
 	void Zoom(float Steps);
 

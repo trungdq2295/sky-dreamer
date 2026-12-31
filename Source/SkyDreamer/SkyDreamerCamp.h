@@ -249,6 +249,97 @@ public:
 	virtual void Interact(ASkyDreamerCharacter* Player) override;
 };
 
+/** A fishing kit on the ice: E drills a hole and sits on the stool; now and then a fish bites, to pull up and let go or keep. */
+UCLASS()
+class ASkyDreamerIceHole : public ASkyDreamerSeat
+{
+	GENERATED_BODY()
+
+public:
+	ASkyDreamerIceHole();
+
+	virtual void BeginPlay() override;
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	virtual void Interact(ASkyDreamerCharacter* Player) override;
+
+	virtual bool IsAvailable(const ASkyDreamerCharacter* Player) const override;
+
+	/** E, or F to keep the fish, while sitting here: false when there is nothing to do but stand up. */
+	bool Use(bool bKeep);
+
+	/** What E and F do right now while sitting here, if anything. */
+	bool GetCall(FText& Out) const;
+
+	/** How far the hands are raised with the rod, in degrees. */
+	float GetArmLift() const { return 25.f * Lift; }
+
+protected:
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UStaticMeshComponent> Stool;
+
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UStaticMeshComponent> Hole;
+
+	/** Pivots at the tip of its blade. */
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UStaticMeshComponent> Auger;
+
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UStaticMeshComponent> Bucket;
+
+	/** Pivots at the end of its handle, pointing along X. */
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UStaticMeshComponent> Rod;
+
+	/** One metre long, hanging down from its top. */
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UStaticMeshComponent> Line;
+
+	/** Hangs down from its mouth. */
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UStaticMeshComponent> Fish;
+
+	UPROPERTY(VisibleAnywhere, Category="Fishing")
+	TObjectPtr<UInstancedStaticMeshComponent> Kept;
+
+	UPROPERTY(EditAnywhere, Category="Fishing")
+	TObjectPtr<USoundBase> DrillSound;
+
+	UPROPERTY(EditAnywhere, Category="Fishing")
+	TObjectPtr<USoundBase> Plop;
+
+	UPROPERTY(EditAnywhere, Category="Fishing")
+	TObjectPtr<USoundBase> Splash;
+
+	UPROPERTY(EditAnywhere, Category="Fishing", meta=(ForceUnits="s"))
+	float ShortestWait = 30.f;
+
+	UPROPERTY(EditAnywhere, Category="Fishing", meta=(ForceUnits="s"))
+	float LongestWait = 120.f;
+
+	enum class EState : uint8 { Kit, Drilling, Ready, Waiting, Bite, Reeling, Holding, Dropping };
+
+	EState State = EState::Kit;
+
+	float Clock = 0.f;
+
+	float Lift = 0.f;
+
+	int32 Caught = 0;
+
+	/** How high the fish hung when let go. */
+	float DropFrom = 0.f;
+
+	UPROPERTY()
+	TObjectPtr<ASkyDreamerCharacter> Fisher;
+
+	void Wait();
+
+	void PoseRod(float Pitch, float Hanging);
+};
+
 /** A kayak on the fjord: a seat that floats and is paddled. */
 UCLASS()
 class ASkyDreamerKayak : public ASkyDreamerSeat
